@@ -3043,7 +3043,7 @@ impl Scene {
             // accessory icons at the settler's sprite anchor: the
             // selection frame by rank, then the health bar
             let frame = marks::settler(s.stype);
-            let health = g.settler_hp(id).map(|(hp, max)| marks::left(hp, max, 7) + 2);
+            let health = g.settler_hp(id).filter(|_| marks::has_health(s.stype)).map(|(hp, max)| marks::left(hp, max, 7) + 2);
             let spell = g.mil.units.get(&id).and_then(|u| {
                 let t = g.tick;
                 [(u.bloodlust_until, 32), (u.shield_until, 35), (u.frightened_until, 33), (u.frozen_until, 34)]
