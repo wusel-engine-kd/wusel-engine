@@ -3,15 +3,22 @@
 //! Units are found and chosen more easily (option `vehicle_details`): the page "find a settler" knows
 //! donkeys and vehicles, too, and at the pictures of units the right button shows them one after
 //! the other, the wheel takes some of them out of what is chosen and back in.
+//!
+//! With the option `unit_pictures` a click on such a picture leaves only those of its kind chosen and
+//! the right button takes them out, as players know it from "Settlers United".
+
+use std::time::{Duration, Instant};
 
 use super::plate::Look;
 use super::sidebars::Member;
 use super::{Extra, Local, Ui};
+use crate::scene::hand::Mods;
+use wusel_formats::guidat::Control;
 use wusel_game::entity::{Entity, Id, Kind};
 use wusel_game::game::Game;
 use wusel_game::grid::Pos;
 use wusel_game::ids::settler;
-use wusel_game::military::{warrior_type, wt};
+use wusel_game::military::{is_unit, level, warrior_type, wt};
 use wusel_game::vehicle::vt;
 
 /// The page.
@@ -36,13 +43,30 @@ const ALL: [u16; 6] = [
     VEHICLES + vt::WARSHIP as u16,
 ];
 
+/// The second click on a picture is quicker than this.
+const TWICE: Duration = Duration::from_millis(430);
+/// So many the wheel takes at once with Ctrl.
+const MANY: u32 = 10;
+
+/// A picture of chosen units on the page that is open.
+#[derive(Clone)]
+struct Picture {
+    rect: [f32; 4],
+    /// The healthiest first.
+    who: Vec<Id>,
+    /// Arm and level of soldiers; nobody else has others beside or below him.
+    kind: Option<(u8, u8)>,
+}
+
 /// What is remembered of it.
 #[derive(Default)]
 pub(crate) struct Finder {
     /// Whom the view was led to last.
     pub last: Option<Id>,
-    /// The pictures of chosen units on the page that is open: where, and who, the healthiest first.
-    pictures: Vec<([f32; 4], Vec<Id>)>,
+    pictures: Vec<Picture>,
+    /// Whom the last click on a picture meant, where it was and when. (With fewer kinds chosen the
+    /// picture may be in another place.)
+    clicked: Option<([f32; 4], Vec<Id>, Instant)>,
     /// Those the wheel took out, by the place of their picture, and what was left then: when
     /// somebody else is chosen it does not count any more.
     out: Vec<([f32; 4], Id)>,
@@ -51,6 +75,11 @@ pub(crate) struct Finder {
 
 pub(crate) fn on() -> bool {
     crate::options::on("vehicle_details")
+}
+
+/// A click on the pictures chooses.
+pub(super) fn chooses() -> bool {
+    crate::options::on("unit_pictures")
 }
 
 /// Whether the page means this one of the player's when it looks for `what`.
@@ -157,9 +186,9 @@ impl Ui {
         self.control_at(x, y).filter(|(c, _)| *c == FIND).and_then(|(_, k)| self.sought(k.id))
     }
 
-    /// A picture of chosen units, for the wheel and the right button.
+    /// A picture of chosen units, for the mouse.
     pub(super) fn picture_of(&mut self, g: &Game, rect: [f32; 4], mut who: Vec<Id>) {
-        if !on() {
+        if !on() && !chooses() {
             return;
         }
         // (nobody comes back from the dead, and the others still do)
@@ -173,7 +202,9 @@ impl Ui {
             std::cmp::Reverse(i64::from(hp.max(0)) * 1000 / i64::from(max.max(1)))
         };
         who.sort_by_key(share);
-        self.finder.pictures.push((rect, who));
+        let soldier = |s: u16| is_unit(s) && !matches!(s, 44 | 45);
+        let kind = who.first().and_then(|id| g.entities.settler(*id)).map(|s| s.stype).filter(|s| soldier(*s));
+        self.finder.pictures.push(Picture { rect, who, kind: kind.map(|s| (warrior_type(s), level(s))) });
     }
 
     /// No page with pictures any more, or it is filled again.
@@ -181,14 +212,91 @@ impl Ui {
         self.finder.pictures.clear();
     }
 
+    /// Whom a click on the picture at (x, y) means: those of the picture, with Ctrl everybody of
+    /// their level (the column), with Shift everybody of their arm (the row).
+    fn meant_at(&self, at: (f32, f32)) -> Option<Vec<Id>> {
+        let pictures = &self.finder.pictures;
+        let this = pictures.iter().find(|p| within(p.rect, at) && !p.who.is_empty())?;
+        let along = |p: &&Picture| match (p.kind, this.kind) {
+            (Some(one), Some(other)) if self.mods.ctrl => one.1 == other.1,
+            (Some(one), Some(other)) if self.mods.shift => one.0 == other.0,
+            _ => p.rect == this.rect,
+        };
+        let who = pictures.iter().filter(along).flat_map(|p| &p.who).copied();
+        Some(who.filter(|id| self.units.contains(id)).collect())
+    }
+
+    /// A click on a picture leaves only those it means chosen, a second one at once a single one of
+    /// them. False if there is no picture.
+    pub(super) fn choose_pictured(&mut self, at: (f32, f32)) -> bool {
+        if !chooses() || !self.shows_units() {
+            return false;
+        }
+        let plain = self.mods == Mods::default();
+        let last = self.finder.clicked.take().filter(|(rect, _, when)| plain && within(*rect, at) && when.elapsed() < TWICE);
+        if let Some(one) = last.and_then(|(_, who, _)| who.into_iter().find(|id| self.units.contains(id))) {
+            self.units = vec![one];
+            return true;
+        }
+        let Some(who) = self.meant_at(at).filter(|who| !who.is_empty()) else { return false };
+        if plain {
+            self.finder.clicked = self.finder.pictures.iter().find(|p| within(p.rect, at)).map(|p| (p.rect, who.clone(), Instant::now()));
+        }
+        self.units = who;
+        true
+    }
+
+    /// The right button on a picture takes those it means out. False if there is no picture.
+    pub(super) fn drop_pictured(&mut self, at: (f32, f32)) -> bool {
+        if !chooses() || !self.shows_units() {
+            return false;
+        }
+        let Some(who) = self.meant_at(at) else { return false };
+        self.units.retain(|id| !who.contains(id));
+        true
+    }
+
+    /// A page with pictures of chosen units is open.
+    fn shows_units(&self) -> bool {
+        !self.units.is_empty() && [40, 44, 45].iter().any(|c| self.is_open(*c))
+    }
+
+    /// The red cross finds nobody, however it is pressed.
+    pub(super) fn nobody_to_heal(&self) -> bool {
+        self.snap.wounded.is_empty() && (self.snap.hurt.is_empty() || !chooses())
+    }
+
+    /// The red cross: the badly wounded stay chosen, with Ctrl everybody who is hurt at all.
+    pub(super) fn choose_wounded(&mut self) {
+        let hurt = if self.mods.ctrl && chooses() { &self.snap.hurt } else { &self.snap.wounded };
+        if !hurt.is_empty() {
+            self.units.clone_from(hurt);
+        }
+    }
+
+    /// The right button on it: only those who are not hurt stay chosen. False if it is not there.
+    pub(super) fn choose_unhurt(&mut self, x: f32, y: f32) -> bool {
+        let cross = |(c, k): &(usize, Control)| matches!(c, 44 | 45) && self.tname(k.tooltip) == "GUI_CT_SELBAD_TT";
+        if !chooses() || self.control_at(x, y).filter(cross).is_none() {
+            return false;
+        }
+        let hurt = &self.snap.hurt;
+        let left: Vec<Id> = self.units.iter().copied().filter(|id| !hurt.contains(id)).collect();
+        if !left.is_empty() {
+            self.units = left;
+        }
+        true
+    }
+
     /// The wheel over the picture of chosen units: down takes one of them out, the weakest first, up
     /// takes the last one in again. False if there is no picture.
     pub(super) fn wheel_units(&mut self, at: (f32, f32), up: bool, steps: u32) -> bool {
-        if self.units.is_empty() || !on() {
+        if self.units.is_empty() || !on() && !chooses() {
             return false;
         }
+        let steps = if self.mods.ctrl && chooses() { steps.saturating_mul(MANY) } else { steps };
         let Finder { pictures, out, left, .. } = &mut self.finder;
-        let Some((rect, who)) = pictures.iter_mut().find(|p| within(p.0, at)) else { return false };
+        let Some(Picture { rect, who, .. }) = pictures.iter_mut().find(|p| within(p.rect, at)) else { return false };
         if *left != self.units {
             out.clear();
         }
@@ -223,8 +331,8 @@ impl Ui {
         if let Some(what) = self.sought_at(x, y) {
             return self.next_shown(g, what);
         }
-        let who = self.finder.pictures.iter().find(|p| within(p.0, (x, y)) && !p.1.is_empty())?;
-        let mut ids = who.1.clone();
+        let who = self.finder.pictures.iter().find(|p| within(p.rect, (x, y)) && !p.who.is_empty())?;
+        let mut ids = who.who.clone();
         // (their health changes, their numbers do not)
         ids.sort_unstable();
         let next = after(&ids, self.finder.last)?;
@@ -355,7 +463,7 @@ pub(super) mod tests {
         ui.units = soldiers.clone();
         ui.show_units();
         ui.update(&g, 1, &crate::audio::Settings::default());
-        let (rect, who) = ui.finder.pictures.iter().find(|p| !p.1.is_empty()).cloned().expect("the picture of the swordsmen");
+        let Picture { rect, who, .. } = ui.finder.pictures.iter().find(|p| !p.who.is_empty()).cloned().expect("the picture of the swordsmen");
         assert_eq!((who.len(), who.last()), (4, Some(&weak)));
         let at = (rect[0] + 5.0, rect[1] + 5.0);
         // (as in a match, where a frame is between two turns of the wheel)
@@ -391,5 +499,149 @@ pub(super) mod tests {
         ui.wheel(at, true, 1);
         assert_eq!(ui.units, [soldiers[0]]);
         crate::options::EVERY.set(None);
+    }
+
+    /// Swordsmen of level 1 and 3 and bowmen of level 1, and the middle of the picture of each kind.
+    fn army() -> Option<(Ui, Game, [Vec<Id>; 3])> {
+        let (mut ui, mut g, swords) = some()?;
+        let at = g.players[0].start.offset(3, 3);
+        let mut more = |stype| -> Vec<Id> { (0..3).filter_map(|_| spawn(&mut g, stype, at)).collect() };
+        let (best, bows) = (more(31), more(32));
+        best.iter().chain(&bows).for_each(|id| _ = g.make_unit(*id));
+        ui.player = 1;
+        Some((ui, g, [swords, best, bows]))
+    }
+
+    fn choose(ui: &mut Ui, g: &Game, who: &[&Vec<Id>]) {
+        ui.units = who.iter().flat_map(|w| w.iter().copied()).collect();
+        ui.show_units();
+        ui.update(g, 1, &crate::audio::Settings::default());
+    }
+
+    fn picture(ui: &Ui, of: &[Id]) -> (f32, f32) {
+        let p = ui.finder.pictures.iter().find(|p| p.who.contains(&of[0])).expect("their picture");
+        (p.rect[0] + 5.0, p.rect[1] + 5.0)
+    }
+
+    fn sorted(ids: &[Id]) -> Vec<Id> {
+        let mut ids = ids.to_vec();
+        ids.sort_unstable();
+        ids
+    }
+
+    const CTRL: Mods = Mods { shift: false, ctrl: true, alt: false };
+    const SHIFT: Mods = Mods { shift: true, ctrl: false, alt: false };
+
+    #[test]
+    fn a_click_on_a_picture_chooses_its_kind() {
+        let Some((mut ui, g, [swords, best, bows])) = army() else { return };
+        crate::options::EVERY.set(Some(3));
+        let none = Mods::default();
+        let all = [&swords, &best, &bows];
+        // on the picture of the swordsmen of level 1: who stays, and who stays with the right button
+        for (mods, left, right) in [
+            (none, vec![&swords], vec![&best, &bows]),
+            (CTRL, vec![&swords, &bows], vec![&best]),
+            (SHIFT, vec![&swords, &best], vec![&bows]),
+        ] {
+            for (button, stay) in [(true, left), (false, right)] {
+                choose(&mut ui, &g, &all);
+                let at = picture(&ui, &swords);
+                (ui.mods, ui.finder.clicked) = (mods, None);
+                match button {
+                    true => assert!(matches!(ui.click(at.0, at.1), Some(super::super::UiEvent::Clicked))),
+                    false => assert!(ui.right_click(&g, at.0, at.1, false).is_none()),
+                }
+                let stay: Vec<Id> = stay.into_iter().flatten().copied().collect();
+                assert_eq!(sorted(&ui.units), sorted(&stay), "{mods:?} left: {button}");
+            }
+        }
+        // twice at once: a single one
+        ui.mods = none;
+        choose(&mut ui, &g, &all);
+        let at = picture(&ui, &bows);
+        ui.finder.clicked = None;
+        ui.click(at.0, at.1);
+        ui.mouse_up(at.0, at.1);
+        ui.update(&g, 1, &crate::audio::Settings::default());
+        ui.click(at.0, at.1);
+        assert!(ui.units.len() == 1 && bows.contains(&ui.units[0]));
+        // the last ones can be taken out, too: nobody is chosen
+        ui.update(&g, 1, &crate::audio::Settings::default());
+        ui.right_click(&g, at.0, at.1, false);
+        assert!(ui.units.is_empty());
+        // ten at once
+        choose(&mut ui, &g, &all);
+        ui.mods = CTRL;
+        ui.wheel(picture(&ui, &swords), false, 1);
+        assert_eq!(sorted(&ui.units), sorted(&[best.clone(), bows.clone()].concat()));
+        // as in the original nothing of all this
+        crate::options::EVERY.set(Some(0));
+        ui.mods = none;
+        choose(&mut ui, &g, &all);
+        ui.click(at.0, at.1);
+        ui.right_click(&g, at.0, at.1, false);
+        assert_eq!(ui.units.len(), 10);
+        crate::options::EVERY.set(None);
+    }
+
+    /// Carts move up into the row of the war machines when only they are left: the second click means them.
+    #[test]
+    fn a_double_click_on_a_picture_that_moves() {
+        let Some((mut ui, mut g, _)) = some() else { return };
+        crate::options::EVERY.set(Some(3));
+        ui.player = 1;
+        let at = g.players[0].start.offset(12, 12);
+        let mut add = |kind, n: i32| -> Vec<Id> { (0..n).filter_map(|i| g.add_vehicle(1, kind, at.offset(i * 6, 0), -1)).collect() };
+        let (machines, carts) = (add(vt::WARMACHINE, 2), add(vt::CART, 2));
+        assert_eq!((machines.len(), carts.len()), (2, 2));
+        choose(&mut ui, &g, &[&machines, &carts]);
+        let place = picture(&ui, &carts);
+        ui.click(place.0, place.1);
+        ui.mouse_up(place.0, place.1);
+        assert_eq!(sorted(&ui.units), sorted(&carts));
+        ui.update(&g, 1, &crate::audio::Settings::default());
+        assert_ne!(picture(&ui, &carts), place, "their picture moves");
+        ui.click(place.0, place.1);
+        assert!(ui.units.len() == 1 && carts.contains(&ui.units[0]));
+        crate::options::EVERY.set(None);
+    }
+
+    #[test]
+    fn the_red_cross_knows_who_is_hurt_a_little() {
+        let Some((mut ui, mut g, [swords, best, bows])) = army() else { return };
+        let (bad, little) = (swords[0], bows[0]);
+        g.entities.get_mut(bad).unwrap().health /= 4;
+        g.entities.get_mut(little).unwrap().health -= 1;
+        let all = [&swords, &best, &bows];
+        let mut press = |option: i32, mods: Mods, left: bool, g: &Game| {
+            crate::options::EVERY.set(Some(option));
+            choose(&mut ui, g, &all);
+            let k = ui.by_tip(45, "GUI_CT_SELBAD_TT").expect("the red cross");
+            let c = ui.container(45).unwrap();
+            let (x, y) = (f32::from(c.x + k.x + k.width / 2), f32::from(c.y + k.y + k.height / 2));
+            ui.mods = mods;
+            if left {
+                ui.click(x, y);
+                ui.mouse_up(x, y);
+            } else {
+                ui.right_click(g, x, y, false);
+            }
+            crate::options::EVERY.set(None);
+            sorted(&ui.units)
+        };
+        let none = Mods::default();
+        assert_eq!(press(3, none, true, &g), [bad]);
+        assert_eq!(press(3, CTRL, true, &g), sorted(&[bad, little]));
+        let healthy = press(3, none, false, &g);
+        assert!(healthy.len() == 8 && !healthy.contains(&bad) && !healthy.contains(&little));
+        // the original knows the badly wounded only
+        assert_eq!(press(0, CTRL, true, &g), [bad]);
+        assert_eq!(press(0, none, false, &g).len(), 10);
+        // nobody is badly wounded: with Ctrl the button still finds the other one
+        let whole = g.entities.get(swords[1]).unwrap().health;
+        g.entities.get_mut(bad).unwrap().health = whole;
+        assert_eq!(press(3, none, true, &g).len(), 10);
+        assert_eq!(press(3, CTRL, true, &g), [little]);
     }
 }

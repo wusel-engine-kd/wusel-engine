@@ -212,6 +212,7 @@ impl Ui {
         let c = 44;
         let mut per: std::collections::HashMap<u16, (u32, i64, i64)> = Default::default();
         self.snap.wounded.clear();
+        self.snap.hurt.clear();
         let mut lines = Vec::new();
         for &id in &self.units {
             let Some(e) = g.entities.get(id) else {
@@ -225,6 +226,9 @@ impl Ui {
             x.2 += max;
             if hp < max / 2 {
                 self.snap.wounded.push(id);
+            }
+            if hp < max {
+                self.snap.hurt.push(id);
             }
             lines.push((s.stype, self.specialist_state(g, id, s.stype, s.carrying), id));
         }
@@ -252,7 +256,7 @@ impl Ui {
             } else if n == "GUI_CT_SBGROUP_TT" {
                 self.set_pressed(c, k.id, self.is_open(GROUPS));
             } else if n == "GUI_CT_SELBAD_TT" {
-                self.set_disabled(c, k.id, self.snap.wounded.is_empty());
+                self.set_disabled(c, k.id, self.nobody_to_heal());
             }
         }
         // what the selected ones do, between the separators: a line for all who do the same, and a
@@ -316,11 +320,7 @@ impl Ui {
     pub(super) fn specialists_action(&mut self, k: &Control) -> Option<UiEvent> {
         let player = self.player;
         match self.tname(k.tooltip) {
-            "GUI_CT_SELBAD_TT" => {
-                if !self.snap.wounded.is_empty() {
-                    self.units = self.snap.wounded.clone();
-                }
-            }
+            "GUI_CT_SELBAD_TT" => self.choose_wounded(),
             "GUI_CT_SBGROUP_TT" => self.toggle_sidebar(GROUPS),
             "GUI_CT_MORPH_TT" => {
                 // back into carriers

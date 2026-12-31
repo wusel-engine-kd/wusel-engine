@@ -533,6 +533,8 @@ pub const OPTIONS: &[Opt] = &[
     local("take_back", C::Interface, &[S4], Kind::Switch, [0, 0, 1]),
     // (ordinary orders, which anybody could give by hand)
     local("strongest_in", C::Interface, &[S4], Kind::Switch, [0, 0, 1]),
+    // (Classic keeps the right button that leads to them)
+    local("unit_pictures", C::Interface, &[S4], Kind::Switch, [0, 0, 1]),
     // (a box takes soldiers without their priests, and a spell is chosen for one time only)
     local("priests_apart", C::Interface, &[S4], Kind::Switch, [0, 0, 1]),
     local("goal_marks", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),

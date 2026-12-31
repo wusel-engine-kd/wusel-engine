@@ -126,6 +126,14 @@ fn mods(r: &Running) -> key::Mods {
     held(r.shift, r.ctrl, r.alt)
 }
 
+/// The interface knows them, too, before a button or the wheel does something there.
+fn tell_mods(r: &mut Running) {
+    let mods = Mods::new(r.shift, r.ctrl, r.alt);
+    if let Some(sc) = r.scene.as_mut() {
+        sc.ui.mods = mods;
+    }
+}
+
 impl Known {
     pub fn keys(&self) -> Option<&Keys> {
         self.keys.as_ref().map(|k| &k.2)
@@ -333,6 +341,7 @@ fn begin(r: &mut Running, el: &ActiveEventLoop, input: Input, start: Start, fixe
 
 /// The left button goes down: on the interface it counts at once. True: the match was left.
 fn press(r: &mut Running) -> bool {
+    tell_mods(r);
     let (cx, cy) = (r.cursor.0 as f32, r.cursor.1 as f32);
     let Some(sc) = r.scene.as_mut() else { return true };
     if sc.show_all() || sc.signal_chosen(cx, cy) || sc.put_here(cx, cy) {
@@ -355,6 +364,7 @@ fn end(r: &mut Running, el: &ActiveEventLoop, b: Begun, fixed: Option<Mods>) {
     if r.scene.is_none() {
         return;
     }
+    tell_mods(r);
     if let Some(a) = b.looked() {
         act(r, el, a);
     }
@@ -427,6 +437,7 @@ pub(crate) fn wheel(r: &mut Running, el: &ActiveEventLoop, delta: MouseScrollDel
         return zoom(r, dy, false);
     }
     // some pages of the interface have a use for the wheel
+    tell_mods(r);
     let (sum, at) = (turned(r, dy), (r.cursor.0 as f32, r.cursor.1 as f32));
     let over = r.drag.is_none() && dy != 0.0;
     if over && r.scene.as_mut().is_some_and(|sc| !sc.only_land && sc.ui.wheel(at, dy > 0.0, sum.abs() as u32)) {

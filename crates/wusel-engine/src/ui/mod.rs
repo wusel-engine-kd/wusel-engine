@@ -533,6 +533,8 @@ pub struct Ui {
     audio_cur: crate::audio::Settings,
     /// Somebody plays with fingers.
     pub touch: bool,
+    /// The keys held down with the button or the wheel that is used now.
+    pub mods: crate::scene::hand::Mods,
     /// The buttons they have, and our own pictures on them in the sizes so far.
     pub fingers: Vec<crate::fingers::Button>,
     /// Where the "?" is for them.
@@ -872,6 +874,7 @@ impl Ui {
             window: Default::default(),
             visited: Default::default(),
             finder: Default::default(),
+            mods: Default::default(),
             above_window: 0,
             general_page: false,
             veh_type: 0,
@@ -1491,7 +1494,7 @@ impl Ui {
                 None => UiEvent::Clicked,
             });
         }
-        if self.view_click(x, y) {
+        if self.view_click(x, y) || self.choose_pictured((x, y)) {
             return Some(UiEvent::Clicked);
         }
         let (c, k) = self.control_at(x, y)?;

@@ -284,6 +284,8 @@ fn shared_or_personal() {
         "take_back",
         // anybody could choose and send them by hand
         "strongest_in",
+        // one could choose them on the land one by one
+        "unit_pictures",
         "priests_apart",
         "goal_marks",
         // the message about it leads there

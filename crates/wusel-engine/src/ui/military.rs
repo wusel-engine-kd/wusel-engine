@@ -83,6 +83,7 @@ impl Ui {
         let mut per: std::collections::HashMap<u16, (u32, i64, i64)> = Default::default();
         self.snap.units_pos.clear();
         self.snap.wounded.clear();
+        self.snap.hurt.clear();
         for &id in &self.units {
             let Some(e) = g.entities.get(id) else {
                 continue;
@@ -96,6 +97,9 @@ impl Ui {
             self.snap.units_pos.push((id, e.pos));
             if hp < max / 2 {
                 self.snap.wounded.push(id);
+            }
+            if hp < max {
+                self.snap.hurt.push(id);
             }
         }
         // spells need a priest in the selection
@@ -166,7 +170,7 @@ impl Ui {
             } else if n == "GUI_CT_PATROL_TT" {
                 self.set_pressed(45, k.id, self.patrol);
             } else if n == "GUI_CT_SELBAD_TT" {
-                self.refuse(45, k.id, self.snap.wounded.is_empty().then(|| tr!("ui-nobody-wounded")));
+                self.refuse(45, k.id, self.nobody_to_heal().then(|| tr!("ui-nobody-wounded")));
             } else if n == "GUI_CT_SBGROUP_TT" {
                 self.set_pressed(45, k.id, self.is_open(GROUPS));
             } else if n == "GUI_CT_SBMAGIC_TT" {
@@ -186,11 +190,7 @@ impl Ui {
 
     pub(super) fn units_action(&mut self, k: &Control) -> Option<UiEvent> {
         match self.tname(k.tooltip) {
-            "GUI_CT_SELBAD_TT" => {
-                if !self.snap.wounded.is_empty() {
-                    self.units = self.snap.wounded.clone();
-                }
-            }
+            "GUI_CT_SELBAD_TT" => self.choose_wounded(),
             "GUI_CT_PATROL_TT" => {
                 let on = !self.patrol;
                 self.leave_modes();
