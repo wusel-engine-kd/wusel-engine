@@ -162,6 +162,8 @@ impl Ui {
         if !on() {
             return;
         }
+        // (nobody comes back from the dead, and the others still do)
+        self.finder.out.retain(|o| crate::mil_view::selectable(g, self.player, o.1));
         let share = |id: &Id| {
             let (hp, max) = match g.entities.get(*id) {
                 Some(e) if matches!(e.kind, Kind::Settler(_)) => g.settler_hp(*id).unwrap_or((1, 1)),
@@ -206,6 +208,11 @@ impl Ui {
         }
         left.clone_from(&self.units);
         true
+    }
+
+    /// Whoever is dead or in a house by now is not chosen any more, and the wheel does not bring him back.
+    pub(crate) fn drop_gone(&mut self, g: &Game, player: u8) {
+        self.units.retain(|id| crate::mil_view::selectable(g, player, *id));
     }
 
     /// The right button on a picture of units leads to them, one after the other.
@@ -351,12 +358,26 @@ pub(super) mod tests {
         let (rect, who) = ui.finder.pictures.iter().find(|p| !p.1.is_empty()).cloned().expect("the picture of the swordsmen");
         assert_eq!((who.len(), who.last()), (4, Some(&weak)));
         let at = (rect[0] + 5.0, rect[1] + 5.0);
-        assert!(ui.wheel(at, false, 1));
-        assert!(ui.units.len() == 3 && !ui.units.contains(&weak));
-        assert!(ui.wheel(at, false, 9));
-        assert_eq!(ui.units.len(), 1);
-        assert!(ui.wheel(at, true, 9));
-        assert_eq!(ui.units.len(), 4);
+        // (as in a match, where a frame is between two turns of the wheel)
+        let turn = |ui: &mut Ui, g: &Game, up, steps| {
+            assert!(ui.wheel(at, up, steps));
+            ui.drop_gone(g, 1);
+            ui.update(g, 1, &crate::audio::Settings::default());
+            ui.units.len()
+        };
+        assert_eq!(turn(&mut ui, &g, false, 1), 3);
+        assert!(!ui.units.contains(&weak));
+        assert_eq!(turn(&mut ui, &g, false, 9), 1);
+        assert_eq!(turn(&mut ui, &g, true, 1), 2);
+        assert_eq!(turn(&mut ui, &g, true, 9), 4);
+        // whoever died meanwhile does not come back, the others do
+        assert_eq!(turn(&mut ui, &g, false, 2), 2);
+        let dead = *soldiers.iter().find(|id| **id != weak && !ui.units.contains(id)).expect("the second one");
+        g.entities.get_mut(dead).unwrap().alive = false;
+        assert_eq!(turn(&mut ui, &g, true, 9), 3);
+        g.entities.get_mut(dead).unwrap().alive = true;
+        ui.units = soldiers.clone();
+        ui.update(&g, 1, &crate::audio::Settings::default());
         // the right button leads to each of them
         let mut seen: Vec<_> = (0..4).filter_map(|_| ui.show_next(&g, at.0, at.1).and(ui.finder.last)).collect();
         seen.sort_unstable();

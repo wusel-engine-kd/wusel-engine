@@ -1531,11 +1531,9 @@ impl Scene {
         self.ui.pulse = crate::pulse::Pulse::now(seconds, self.session.delay(), (self.game_speed(), self.pace.short()));
         self.ui.pulse.pace = self.paced();
         self.one_of_both();
-        // the interface may narrow the selection (select wounded); the
-        // scene drops dead units
+        // the interface may narrow the selection (select wounded) or take some of them in again (the wheel)
         if self.ui.units != self.mil.selected {
-            let there: std::collections::HashSet<Id> = self.mil.selected.iter().copied().collect();
-            self.ui.units.retain(|id| there.contains(id));
+            self.ui.drop_gone(self.session.game(), player);
         }
         self.mil.selected = self.ui.units.clone();
         let (w, h) = self.ui.screen;
