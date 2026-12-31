@@ -70,7 +70,7 @@ impl Which {
 /// large the interface is drawn. Nothing: the houses are too small for signs.
 pub fn side(zoom: f32, unit: f32) -> Option<u32> {
     // (even numbers only: every width is a picture of its own)
-    (zoom >= 0.3).then(|| ((24.0 * zoom).clamp(14.0 * unit, 28.0 * unit) / 2.0).round() as u32 * 2)
+    (zoom >= 0.3).then(|| ((36.0 * zoom).clamp(20.0 * unit, 42.0 * unit) / 2.0).round() as u32 * 2)
 }
 
 const RED: [u8; 3] = [236, 74, 58];
@@ -242,8 +242,8 @@ mod tests {
         assert_eq!(Which::All.of(missing, true), missing);
         assert_eq!([Which::None, Which::Important, Which::All].map(|w| w.or_all(true)), [Which::None, Which::All, Which::All]);
         assert_eq!(Which::Important.or_all(false), Which::Important);
-        assert_eq!([0.2, 0.3, 1.0, 4.0].map(|z| side(z, 1.0)), [None, Some(14), Some(24), Some(28)]);
-        assert_eq!(side(1.0, 2.0), Some(28));
+        assert_eq!([0.2, 0.3, 1.0, 4.0].map(|z| side(z, 1.0)), [None, Some(20), Some(36), Some(42)]);
+        assert_eq!(side(1.0, 2.0), Some(40));
     }
 
     /// Everybody has a turn, new ones first, and who is gone is forgotten.
