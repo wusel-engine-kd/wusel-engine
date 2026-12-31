@@ -12,6 +12,7 @@ use wusel_s3::arena::BuildingId;
 use wusel_s3::building::tower::{Place as Post, Tower};
 use wusel_s3::building::{Building, Part};
 use wusel_s3::building::status::Idle;
+use wusel_s3::data::BuildingData;
 use wusel_s3::kinds::{Good, Priority};
 use wusel_ui_s3::game::Good as Shown;
 use wusel_ui_s3::geom::rect;
@@ -34,6 +35,11 @@ fn lacks(t: &Tower) -> Option<Sign> {
     t.places.iter().any(|p| matches!(p, Post::Wanted(_))).then_some(Sign::MoreSoldiers)
 }
 
+/// The food after which the miners of such a mine get most done.
+fn favourite(house: &BuildingData) -> Option<Good> {
+    house.mine_work.as_ref()?.foods.first().copied()
+}
+
 fn reason(answers: &Answers, b: &Building) -> Option<Sign> {
     if b.priority == Priority::Stopped {
         return Some(Sign::Stopped);
@@ -46,7 +52,9 @@ fn reason(answers: &Answers, b: &Building) -> Option<Sign> {
         Idle::NoWorker { tool: Some(tool), .. } => Some(Sign::NoTool(number(tool))),
         // (otherwise somebody will come)
         Idle::NoWorker { .. } => (!answers.has_carrier(b)).then_some(Sign::NoWorker),
-        Idle::NoGoods(goods) | Idle::Hungry(goods) => goods.first().map(|g| Sign::Missing(number(*g))),
+        Idle::NoGoods(goods) => goods.first().map(|g| Sign::Missing(number(*g))),
+        // (what the miners like best: they get far more done after it)
+        Idle::Hungry(goods) => favourite(b.data()).or(goods.first().copied()).map(|g| Sign::Missing(number(g))),
         Idle::NoRoom(_) | Idle::Enough(_) => Some(Sign::Full),
         Idle::NothingFound => Some(Sign::Nothing),
         Idle::NoOrders => Some(Sign::NoOrders),
@@ -105,6 +113,23 @@ pub fn draw(place: &Place, a: Around, p: &mut Painter) {
             let room = (wide * ROOM) as i32;
             let inner = rect(area.x + (area.w - room) / 2, area.y + (area.h - room) / 2, room, room);
             p.fitted(place.ui.good_picture(&answers, *good), inner, [255; 4]);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wusel_s3::data::building;
+    use wusel_s3::kinds::{BuildingKind, People};
+
+    #[test]
+    fn a_hungry_mine_asks_for_its_favourite() {
+        let mines = [(BuildingKind::GoldMine, Good::Fish), (BuildingKind::IronMine, Good::Meat), (BuildingKind::CoalMine, Good::Bread)];
+        for people in [People::Roman, People::Egyptian, People::Asian, People::Amazon] {
+            for (kind, food) in mines {
+                assert_eq!(favourite(building(people, kind).unwrap()), Some(food), "{people:?} {kind:?}");
+            }
         }
     }
 }

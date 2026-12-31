@@ -5,10 +5,11 @@
 
 use std::collections::HashMap;
 
-use wusel_game::entity::{Id, Kind, PileRole};
+use wusel_game::entity::{Id, Kind};
 use wusel_game::game::Game;
 use wusel_game::grid::Pos;
 use wusel_game::idle::Idle;
+use wusel_game::production::mine_kind;
 use wusel_players::signs::{self, AT_ONCE, ROOM, Sign, Watch, Which};
 
 use super::eye::Eye;
@@ -46,10 +47,8 @@ fn sign(g: &Game, id: Id, which: Which) -> Option<Sign> {
         Idle::NoCarrier => Some(Sign::NoWorker),
         Idle::NoTool(tool) => Some(Sign::NoTool(tool)),
         Idle::NoGoods(goods) => goods.first().copied().map(Sign::Missing),
-        Idle::Hungry => {
-            let food = b.piles.iter().filter_map(|&p| g.entities.pile(p)).find(|p| p.role == PileRole::Deliver);
-            food.map(|p| Sign::Missing(p.good))
-        }
+        // (what the miners like best: they get far more done after it)
+        Idle::Hungry => mine_kind(b.btype).map(|(_, foods)| Sign::Missing(foods[0])),
         Idle::NoRoom | Idle::Enough => Some(Sign::Full),
         Idle::NothingFound | Idle::Empty => Some(Sign::Nothing),
         Idle::NoOrders => Some(Sign::NoOrders),
@@ -135,7 +134,7 @@ mod tests {
     use super::super::many::tests::with;
     use super::*;
     use wusel_game::game::Command;
-    use wusel_game::ids::building;
+    use wusel_game::ids::{building, good};
 
     /// Nobody can take it back there any more: the house has no button for it.
     #[test]
@@ -146,6 +145,27 @@ mod tests {
         g.entities.building_mut(ids[0]).unwrap().site = None;
         assert!(g.entities.building(ids[0]).unwrap().priority);
         assert_ne!(sign(&g, ids[0], Which::All), Some(Sign::First));
+    }
+
+    /// A hungry mine shows the food its miners like best, whichever of its three piles comes first.
+    #[test]
+    fn a_hungry_mine_asks_for_its_favourite() {
+        let mines = [(building::GOLDMINE, good::FISH), (building::IRONMINE, good::MEAT), (building::COALMINE, good::BREAD), (building::STONEMINE, good::BREAD), (building::SULFURMINE, good::MEAT)];
+        // (they stand where a sawmill does, one after another, with somebody inside)
+        let Some((mut g, ids)) = with(&[(building::SAWMILL, true)]) else { return };
+        let at = g.entities.get(ids[0]).unwrap().pos;
+        for (kind, food) in mines {
+            let id = g.place_finished_building(1, kind, at).unwrap();
+            for e in &wusel_game::grid::Spiral::get().entries[..64] {
+                let i = g.world.idx(at.offset(e.dx.into(), e.dy.into()));
+                g.world.resource[i] = mine_kind(kind).unwrap().0 << 4 | 15;
+            }
+            // (the first ten pieces of work of a mine need no food)
+            let mine = g.entities.building_mut(id).unwrap();
+            (mine.role, mine.credits) = (wusel_game::entity::RoleState::WorkCheck, 0);
+            assert_eq!(g.why_idle(id), Some(Idle::Hungry));
+            assert_eq!(sign(&g, id, Which::All), Some(Sign::Missing(food)));
+        }
     }
 
     /// Whoever lacks a worker comes before all who only wait for goods; what the player has stopped
