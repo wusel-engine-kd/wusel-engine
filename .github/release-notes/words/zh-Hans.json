@@ -1322,5 +1322,8 @@
  "Settlers IV: on random maps the hard computer player builds a much stronger economy with Romans and has far more soldiers of the third level after an hour": "工人物语4：在随机地图上，困难电脑玩家使用罗马人时会建立强大得多的经济，一小时后拥有的三级士兵也多得多",
  "Settlers IV: Linux: Alt with a mouse button works on desktops that use it to move windows (X11), so soldiers can be pulled out of a fight with Alt and the right button": "工人物语4：Linux：在用 Alt 加鼠标键移动窗口的桌面（X11）上，该组合现在也有效，因此可以用 Alt 加右键把士兵撤出战斗",
  "Settlers IV: a click on the picture of selected soldiers, specialists or vehicles leaves only that kind selected, a right click takes it out, with Ctrl the whole level, with Shift all with the same weapon. With Ctrl the red cross also takes the slightly wounded (option “Clicks on the pictures of selected units”)": "工人物语4：点击所选士兵、专家或车辆的图片只保留该类单位，右键点击则将其去掉；按住 Ctrl 作用于整个等级，按住 Shift 作用于使用同种武器的所有单位。按住 Ctrl 时，红十字也会选中轻伤者（选项“点击所选单位的图片”）",
- "Settlers IV: on the page of a finished big temple the round button for the working area now chooses where new priests go, as at the barracks": "工人物语4：在建成的大神庙页面上，工作区域的圆形按钮现在用来选择新祭司前往的地点，与兵营相同"
+ "Settlers IV: on the page of a finished big temple the round button for the working area now chooses where new priests go, as at the barracks": "工人物语4：在建成的大神庙页面上，工作区域的圆形按钮现在用来选择新祭司前往的地点，与兵营相同",
+ "The land in 3D is only half as high: mountains hide less, and houses hang less over a slope": "3D 地形的高度减半：山地遮挡更少，房屋也不再那么明显地悬在斜坡上",
+ "The windows of F9 and F10 have a cross that closes them": "F9 和 F10 的窗口现在有了关闭用的叉号",
+ "The sign over a hungry mine shows its favourite food: fish for gold, meat for iron, bread for coal; also in Settlers III": "饥饿矿场上方的标志会显示它最喜欢的食物：金矿是鱼，铁矿是肉，煤矿是面包；工人物语3 中也一样"
 }
