@@ -3,6 +3,7 @@
 //! All places of a match at once: fill them with computer players, make those equally strong,
 //! put everybody into teams. With a hundred places nobody wants to do that one by one.
 
+use super::computers::{as_allowed, can_have_bonus, is_hard};
 use crate::menu::Menu;
 use wusel_match::{
     ai::{self, Cheat, Computer, Temper},
@@ -35,8 +36,13 @@ impl Menu {
     }
 
     /// The computer player that the sheet is about: the one somebody chose there, else the one most
-    /// places have, else the usual one.
+    /// places have, else the usual one. (A hard one is a normal one where nobody can be hard.)
     pub(crate) fn computer_of_all(&self, s: &Setup) -> Option<Computer> {
+        let c = self.chosen_of_all(s)?;
+        Some(if is_hard(&c) && !self.any_can_be_hard(s) { as_allowed(Computer::new(&c.ai, 2), &c) } else { c })
+    }
+
+    fn chosen_of_all(&self, s: &Setup) -> Option<Computer> {
         let plays = |c: &Computer, t| ai::find(c).is_some_and(|a| a.about().plays(t));
         let offered = |c: &Computer| (1..).zip(&s.places).any(|(n, p)| p.tribe.filter(|_| p.fixed).map_or_else(|| s.computers(n).iter().any(|o| o.ai == c.ai), |t| plays(c, t)));
         let usual = || (1..=s.places.len() as u8).find_map(|n| s.usual_computer(n));
@@ -62,6 +68,9 @@ impl Menu {
         let names = all.iter().map(|c| format!("{}{}", called(c), if cheats(c) { super::free::CHEATS } else { "" })).collect();
         let at = all.iter().position(|o| (&o.ai, o.level) == (&c.ai, c.level)).unwrap_or_default();
         let mut pick = self.pick("computers", "computers", names, at);
+        if c.ai == ai::S4_OWN && self.hard_is_roman(s) {
+            pick.help = format!("{} {}", pick.help, self.t("hard-romans-all")).into();
+        }
         if all.iter().any(cheats) {
             pick.help = format!("{} ({})", pick.help, self.star_means()).into();
             // (in words where a skin has room: not all of them show the note of the page on a phone)
@@ -189,6 +198,12 @@ impl Menu {
         all.iter().any(can).then(|| all.iter().all(|c| c.cheats.contains(&Cheat::Start)))
     }
 
+    /// The computer players of Settlers IV that can have the bonus ([`can_have_bonus`]).
+    fn bonus_places(s: &Setup) -> Vec<u8> {
+        let can = |n: &u8| s.has_start_goods(*n).is_some() && s.place(*n).and_then(|p| p.computer.as_ref()).is_some_and(can_have_bonus);
+        s.computer_places().into_iter().filter(can).collect()
+    }
+
     pub(crate) fn all_sheet(&self) -> Option<Page> {
         let s = self.world.setup.as_ref().filter(|_| self.all_open())?;
         let now = self.computer_of_all(s);
@@ -219,7 +234,12 @@ impl Menu {
             }
             page = page.with("temper", Body::Pick(self.pick("all-temper", "all-temper", names, at.unwrap_or(Temper::ALL.len()))));
         }
-        if let Some(on) = now.as_ref().and_then(|c| Menu::start_of_all(s, c)) {
+        let bonus = Menu::bonus_places(s);
+        if !bonus.is_empty() {
+            let on = bonus.iter().all(|n| s.has_start_goods(*n) == Some(true));
+            let more = Entry::new(self.id("all-bonus"), &self.t("start-goods"), &self.t("start-goods-help"), Value::Switch(on));
+            page = page.with("cheats", Body::Options(vec![more].into()));
+        } else if let Some(on) = now.as_ref().filter(|c| c.ai != ai::S4_OWN || self.experiments()).and_then(|c| Menu::start_of_all(s, c)) {
             let (name, help) = self.cheat_switch(Cheat::Start);
             let more = Entry::new(self.id("all-start"), &name, &help, Value::Switch(on));
             page = page.with("cheats", Body::Options(vec![more].into()));
@@ -284,6 +304,10 @@ impl Menu {
             (What::Choose(t), "all-temper") => {
                 let Some(temper) = Temper::ALL.get(*t).copied() else { return };
                 self.change(|s| s.set_temper_of_all(temper));
+            }
+            (What::Switch(on), "all-bonus") => {
+                let (on, places) = (*on, Menu::bonus_places(s));
+                self.change(|s| places.iter().for_each(|n| _ = s.set_start_goods(*n, on)));
             }
             (What::Switch(on), "all-start") => {
                 let on = *on;

@@ -3,6 +3,7 @@
 //! Free play: a match being arranged, alone or as a room for others.
 
 use super::{
+    computers::{ROMANS, as_allowed, can_have_bonus, in_a_word, is_hard},
     key,
     rules::{Profile, playable},
     sheets::on_trial,
@@ -288,6 +289,7 @@ impl Menu {
         f(s);
         self.fill_places();
         self.world.setup.iter_mut().for_each(|s| s.share_tribes(None));
+        self.mend_computers(&before);
         self.mend_repeat(&before);
         self.mend_starts(&before);
         self.mend_goods();
@@ -524,8 +526,8 @@ impl Menu {
             let other = usize::from(mine == 0);
             let mut team = 1;
             for (n, p) in s.places.iter_mut().enumerate() {
-                (p.computer, p.closed) = ((n == other).then(shown), n != mine && n != other);
-                p.tribe = Some(Tribe { game: GameId::S4, number: 0 });
+                (p.computer, p.plain_start, p.closed) = ((n == other).then(shown), n == other, n != mine && n != other);
+                p.tribe = Some(ROMANS);
                 p.team = if n == mine {
                     1
                 } else {
@@ -541,7 +543,7 @@ impl Menu {
         // (whoever sits here has a computer player like the others, with the same goods at the start)
         let Some(here) = self.plays_here(&s) else { return self.out(Out::TestMatch(s)) };
         let alike = s.places.iter().find(|p| p.computer.as_ref().is_some_and(|c| (&c.ai, c.level) == (&here.ai, here.level))).map(|p| p.plain_start);
-        let plain = alike.unwrap_or_else(|| s.begins_plain(&here));
+        let plain = alike.unwrap_or_else(|| here.ai == ai::S4_OWN || s.begins_plain(&here));
         for n in s.players_of(self.world.machine) {
             if let Some(p) = usize::from(n).checked_sub(1).and_then(|n| s.places.get_mut(n)) {
                 p.computer = Some(here.clone());
@@ -558,10 +560,13 @@ impl Menu {
     /// The computer player at the place of whoever watches: like the opponent, or by the plan chosen there, as strong.
     pub(crate) fn plays_here(&self, s: &Setup) -> Option<Computer> {
         let other = s.places.iter().find_map(|p| p.computer.clone()).or_else(|| self.at.free.showing.then(shown))?;
-        Some(match &self.at.free.shown_here {
+        let here = match &self.at.free.shown_here {
             Some(here) if self.at.free.showing => here.clone(),
             _ => other,
-        })
+        };
+        // (hard is for Romans there, too)
+        let fits = s.players_of(self.world.machine).iter().all(|n| self.can_be_hard(s, *n));
+        Some(if is_hard(&here) && !fits { as_allowed(Computer::new(&here.ai, 2), &here) } else { here })
     }
 
     /// What is arranged there is not what the showcase is for any more: somebody plays who is not better than they used to be.
@@ -775,6 +780,12 @@ impl Menu {
             && old.places.iter().all(|p| !p.fixed && p.tribe == Some(Tribe { game: GameId::S4, number: 0 }))
         {
             old.places.iter_mut().for_each(|p| p.tribe = None);
+        }
+        // (and once the easy and the normal one of Settlers IV began with a bonus that nobody had chosen)
+        if let (Some(p), Some(old)) = (&r.plan, &mut old)
+            && !r.asked && !p.bonus_chosen
+        {
+            old.places.iter_mut().filter(|p| p.computer.as_ref().is_some_and(can_have_bonus)).for_each(|p| p.plain_start = true);
         }
         // the file of a random map is another one now: made again it is as it was
         if let (Some(p), Some(old)) = (&r.plan, &old)
@@ -1150,7 +1161,7 @@ impl Menu {
     /// "Anna (hard+, cheats)".
     pub(crate) fn computer_with(&self, c: &Computer, temper: Temper, mark: &str) -> String {
         let (name, mut more) = self.computer_words(c, temper, mark);
-        more.extend(self.cheat_words(c.cheats.iter().copied()).into_iter().find(|w| !w.is_empty()));
+        more.extend(self.cheat_words(in_a_word(c)).into_iter().find(|w| !w.is_empty()));
         if more.is_empty() { name } else { with_more(&name, &more.join(", ")) }
     }
 
@@ -1159,6 +1170,12 @@ impl Menu {
         let (name, more) = self.computer_words(c, temper, mark);
         let mark = if cheats(c) { CHEATS } else { "" };
         if more.is_empty() { format!("{name}{mark}") } else { with_more(&name, &format!("{}{mark}", more.join(", "))) }
+    }
+
+    /// The same with the word for the bonus at the start, if the host gives it to this one of Settlers IV.
+    pub(super) fn with_bonus(&self, s: &Setup, n: u8, c: &Computer, name: String) -> String {
+        let on = can_have_bonus(c) && s.has_start_goods(n) == Some(true) && !c.cheats.contains(&ai::Cheat::Start);
+        if on { with_more(&name, &self.t("bonus")) } else { name }
     }
 
     /// "* cheats", on one line.
@@ -1255,7 +1272,7 @@ impl Menu {
         } else if let Some(c) = &p.computer {
             // (without a help there it has to be said in words)
             let (temper, sign) = (s.temper(n), handicap.sign());
-            if s.campaign { self.computer_with(c, temper, sign) } else { self.computer_marked(c, temper, sign) }
+            if s.campaign { self.computer_with(c, temper, sign) } else { self.with_bonus(s, n, c, self.computer_marked(c, temper, sign)) }
         } else {
             self.t(match p.closed {
                 _ if self.at.free.showing => "showcase-empty",
@@ -2070,6 +2087,8 @@ impl Menu {
         let mut choices: Vec<Tribe> = s.players().iter().flat_map(|n| s.tribes(*n)).filter(|t| common.contains(&t.game)).collect();
         choices.sort();
         choices.dedup();
+        let here = self.plays_here(&s).filter(|_| self.at.free.testing);
+        self.hard_ones_are_roman(&mut s, here.as_ref());
         s.draw_tribes(&choices, random);
         Some(Box::new(s))
     }
