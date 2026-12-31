@@ -1307,5 +1307,20 @@
  "The Settlers III: only the graphics that it can be shown with are offered": "工人物语3：只提供它能使用的画面风格",
  "The Settlers II in 3D: the map is no longer seen a second time in the distance": "工人物语2的 3D 视图：远处不再重复出现整张地图",
  "The Settlers IV: the view moves evenly while a key for it is held": "工人物语4：按住方向键时，画面平稳移动",
- "A click beside the choice of graphics closes it": "点击画面风格选择框以外的地方即可关闭它"
+ "A click beside the choice of graphics closes it": "点击画面风格选择框以外的地方即可关闭它",
+ "The bar of the time stays in matches with cheats and in replays until you close it; without cheats it only comes when you ask for it": "在使用作弊的对局和回放中，时间条会一直显示，直到你关闭它；没有作弊时，只有你调出它才会出现",
+ "The laboratory of the Amazons by the rules of Settlers IV gets coal, and has its line in the distribution of goods; also in savegames.": "按工人物语4规则游戏时，亚马逊人的实验室现在能得到煤炭，并在货物分配中有自己的一行；旧存档中也一样。",
+ "Settlers IV: carriers on their way to become specialists have blue brackets, as in the original": "工人物语4：正要去成为专家的搬运工带有蓝色括号标记，与原版一致",
+ "Settlers IV: new specialists no longer replace what you have selected, nor close the page that is open; those of one trade are selected together": "工人物语4：新的专家不再取代你已选中的单位，也不会关闭打开的页面；同一职业的专家会一起被选中",
+ "Settlers IV: the window with the chat is much smaller, always four lines high, and shows at its right end and in front of each line whom it is for: green for allies, orange for a single player": "工人物语4：聊天窗口小了很多，始终为四行高，并在右端和每行前面显示发给谁：绿色表示盟友，橙色表示单个玩家",
+ "Settlers IV: soldiers sent to a ferry too far from the shore stay selectable instead of waiting for it for minutes": "工人物语4：被派往离岸太远的渡船的士兵仍可选中，不再为它等上好几分钟",
+ "Settlers IV: the hard computer player is only there for Romans until those of the other tribes are ready; the others play at easy or normal": "工人物语4：在其他民族的困难电脑玩家完成之前，困难级别只适用于罗马人；其他民族以简单或普通级别进行游戏",
+ "Settlers IV: easy and normal computer players begin like you, and a switch \"Bonus\" gives them the extra goods, settlers and soldiers of the original": "工人物语4：简单和普通电脑玩家的开局与你相同，“加成”开关会给它们原版中额外的货物、定居者和士兵",
+ "Settlers IV: a selected donkey has its blue brackets, as in the original, not those of a soldier": "工人物语4：选中的驴子带有自己的蓝色括号标记，与原版一致，而不是士兵的标记",
+ "Settlers IV: of a large group only as many go to a ferry as it has seats, the others stay selectable; whoever still waits when the ferry leaves the shore can be ordered again": "工人物语4：一大群单位中只有与渡船座位数相同的人会前往，其余的仍可选中；渡船离岸时仍在等待的人可以重新接受命令",
+ "Settlers IV: turning the wheel up over the picture of selected units takes those back in that turning it down left out": "工人物语4：在所选单位的图片上向上滚动滚轮，会重新加入向下滚动时去掉的单位",
+ "Settlers IV: on random maps the hard computer player builds a much stronger economy with Romans and has far more soldiers of the third level after an hour": "工人物语4：在随机地图上，困难电脑玩家使用罗马人时会建立强大得多的经济，一小时后拥有的三级士兵也多得多",
+ "Settlers IV: Linux: Alt with a mouse button works on desktops that use it to move windows (X11), so soldiers can be pulled out of a fight with Alt and the right button": "工人物语4：Linux：在用 Alt 加鼠标键移动窗口的桌面（X11）上，该组合现在也有效，因此可以用 Alt 加右键把士兵撤出战斗",
+ "Settlers IV: a click on the picture of selected soldiers, specialists or vehicles leaves only that kind selected, a right click takes it out, with Ctrl the whole level, with Shift all with the same weapon. With Ctrl the red cross also takes the slightly wounded (option “Clicks on the pictures of selected units”)": "工人物语4：点击所选士兵、专家或车辆的图片只保留该类单位，右键点击则将其去掉；按住 Ctrl 作用于整个等级，按住 Shift 作用于使用同种武器的所有单位。按住 Ctrl 时，红十字也会选中轻伤者（选项“点击所选单位的图片”）",
+ "Settlers IV: on the page of a finished big temple the round button for the working area now chooses where new priests go, as at the barracks": "工人物语4：在建成的大神庙页面上，工作区域的圆形按钮现在用来选择新祭司前往的地点，与兵营相同"
 }
