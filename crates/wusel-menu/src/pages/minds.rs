@@ -11,7 +11,7 @@ use crate::{
     world::*,
 };
 use wusel_input::action::Action;
-use wusel_match::ai::{Cheat, Computer, Head};
+use wusel_match::ai::{Cheat, Computer, Head, S4_OWN};
 use wusel_ui::{
     node::Sign,
     page::*,
@@ -56,7 +56,7 @@ impl Menu {
         let mut cheats: Vec<Cheat> = m.cheats.iter().map(|c| c.1).collect();
         cheats.sort();
         cheats.dedup();
-        text.push(self.cheat_text(&cheats, None));
+        text.push(self.cheat_text(&cheats, None, "bonus-so"));
         let mut tribes: Vec<String> = Vec::new();
         for name in m.tribes.iter().map(|t| self.tribe_name(*t)) {
             // (there are Romans in several games)
@@ -71,8 +71,9 @@ impl Menu {
     }
 
     /// What it may do, in plain words: how it cheats, what is normal for a computer player (without a
-    /// heading), and its bonus. Only what there is. `head`: what it has more at the start, if that is known.
-    fn cheat_groups(&self, cheats: &[Cheat], head: Option<Head>) -> Vec<(String, Vec<String>)> {
+    /// heading), and its bonus, with the words `so` before it. Only what there is. `head`: what it has more at the
+    /// start, if that is known.
+    fn cheat_groups(&self, cheats: &[Cheat], head: Option<Head>, so: &str) -> Vec<(String, Vec<String>)> {
         let words = |c: &Cheat| match head.filter(|_| *c == Cheat::Start) {
             Some(h) => {
                 let more = [("goods", h.goods), ("people", h.people), ("soldiers", h.soldiers)].map(|(k, n)| (k, n.to_string()));
@@ -86,18 +87,18 @@ impl Menu {
         let groups = [
             group(self.t("cheats-so"), Cheat::is_cheating),
             group(String::new(), |c| !c.is_cheating() && !c.is_bonus()),
-            group(self.t("bonus-so"), Cheat::is_bonus),
+            group(self.t(so), Cheat::is_bonus),
         ];
         groups.into_iter().filter(|g| !g.1.is_empty()).collect()
     }
 
     /// The same for a story: a line for each. Whoever does not cheat is said not to.
-    pub(crate) fn cheat_text(&self, cheats: &[Cheat], head: Option<Head>) -> String {
+    pub(crate) fn cheat_text(&self, cheats: &[Cheat], head: Option<Head>, so: &str) -> String {
         let mut text = Vec::new();
         if !cheats.iter().any(|c| c.is_cheating()) {
             text.push(plain(&self.t("cheats-not")));
         }
-        for (name, lines) in self.cheat_groups(cheats, head) {
+        for (name, lines) in self.cheat_groups(cheats, head, so) {
             let lines = lines.iter().map(|l| format!("• {}", plain(l)));
             let name = (!name.is_empty()).then(|| format!("*{}*", plain(&name)));
             text.push(name.into_iter().chain(lines).collect::<Vec<_>>().join("\n"));
@@ -108,7 +109,7 @@ impl Menu {
     /// And in one line: "It cheats: gets goods for nothing · knows the whole map · Bonus: starts
     /// with more". Empty if there is nothing.
     pub(crate) fn cheat_line(&self, c: &Computer) -> String {
-        let groups = self.cheat_groups(&c.cheats, c.head());
+        let groups = self.cheat_groups(&c.cheats, c.head(), if c.ai == S4_OWN { "strength-so" } else { "bonus-so" });
         let line = |(name, lines): &(String, Vec<String>)| format!("{name} {}", lines.join(", ")).trim_start().to_owned();
         groups.iter().map(line).collect::<Vec<_>>().join(" · ")
     }

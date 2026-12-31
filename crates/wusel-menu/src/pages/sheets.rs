@@ -2,7 +2,7 @@
 
 //! What lies over a page: short lists, one place of a match, answers.
 
-use super::computers::{builds, is_a_plan, is_usual, only_tribe};
+use super::computers::{as_allowed, builds, is_a_plan, is_hard, is_usual, only_tribe, strength};
 use super::named;
 use crate::{
     menu::{COLORS_MORE, EXPERIMENTS, FOREIGN, Menu, PICTURES, Question, Then},
@@ -13,7 +13,7 @@ use crate::{
 use std::rc::Rc;
 use wusel_formats::gfx::PLAYER_COLORS;
 use wusel_match::{
-    GameId, Handicap,
+    GameId,
     ai::{self, Cheat, Computer, Temper},
     setup::{DARK_TRIBE, Setup, Tribe, Wear, Wish},
 };
@@ -138,6 +138,16 @@ impl Menu {
     /// Computer players that only play tribes of other games are there with those, those on trial with the
     /// other experimental things, or if one of them plays already.
     pub(super) fn computers_here(&self, s: &Setup, n: u8) -> Vec<Computer> {
+        let mut all = self.known_here(s, n);
+        // (Settlers IV: the hard one is for Romans; whoever is there already is shown)
+        let now = s.place(n).and_then(|p| p.computer.as_ref()).is_some_and(|x| x.level == 3 && (is_hard(x) || is_a_plan(x)));
+        if !now && !self.can_be_hard(s, n) {
+            all.retain(|c| !is_hard(c));
+        }
+        all
+    }
+
+    fn known_here(&self, s: &Setup, n: u8) -> Vec<Computer> {
         let mut all = s.computers(n);
         let now = s.place(n).and_then(|p| p.computer.as_ref());
         // (Settlers IV: three, and whoever is there already; a tribe that they cannot play has its own)
@@ -482,8 +492,19 @@ impl Menu {
             offered.retain(|c| c.ai == ai::S4_OWN || !builds.iter().any(|b| b.ai == c.ai));
             let now = p.computer.as_ref().map(|c| if is_a_plan(c) { Computer::new(ai::S4_OWN, c.level) } else { c.clone() });
             let (lines, there) = self.computer_lines("ai", &offered, now.as_ref());
+            let all_lines = lines.len();
             chosen = there.map(|c| main.len() + c);
             main.extend(lines);
+            // (it stands there, but cannot be taken yet)
+            let last = offered.iter().filter(|c| c.ai == ai::S4_OWN).count();
+            if last == 2 && !self.can_be_hard(s, n) {
+                let hard = Computer::new(ai::S4_OWN, 3);
+                let name = self.own_name_of(&hard).unwrap_or_else(|| self.computer_name(&hard));
+                let later = Item { sign: Some(strength(&hard)), note: self.t("hard-later").into(), help: self.t("hard-romans").into(), locked: true, rank: Rank::Small, ..Item::new(self.id("hard-later"), &name) };
+                let at = main.len() - all_lines + last;
+                main.insert(at, later);
+                chosen = chosen.map(|c| c + usize::from(c >= at));
+            }
             let here = s.seat_of(n);
             for (seat, name) in s.seats() {
                 if here == Some(seat) {
@@ -525,7 +546,7 @@ impl Menu {
                 let at = Temper::ALL.iter().position(|t| *t == p.temper).unwrap_or_default();
                 page = page.with("temper", Body::Pick(self.pick("temper", "temper", self.temper_names(), at)));
             }
-            page = page.with("story", self.computer_story(c, s.handicap(n), s.has_start_goods(n) == Some(false)));
+            page = page.with("story", self.computer_story(s, n, c));
         } else if !s.handicap(n).is_none() {
             let names: Vec<&str> = s.at(n).map(|p| p.name.as_str()).collect();
             page = page.with("story", Body::Story { title: names.join(" + ").into(), text: self.handicap_text(s.handicap(n)).into(), pic: None });
@@ -538,12 +559,14 @@ impl Menu {
         {
             let about = ai.about();
             let always = about.cheats_at(c.level);
-            let choice = |x: &&Cheat| !always.contains(x);
+            // (those of Settlers IV have another switch for that)
+            let twice = |x: &Cheat| *x == Cheat::Start && c.ai == ai::S4_OWN && !self.experiments() && !c.cheats.contains(x);
+            let choice = |x: &&Cheat| !always.contains(x) && !twice(x);
             let switch = |x: &Cheat| {
                 let (name, help) = self.cheat_switch(*x);
                 Entry::new(self.id(&format!("cheat:{}", x.name())), &name, &help, Value::Switch(c.cheats.contains(x)))
             };
-            let goods = s.has_start_goods(n).map(|on| Entry::new(self.id("start-goods"), &self.t("start-goods"), &self.t("start-goods-help"), Value::Switch(on)));
+            let goods = s.has_start_goods(n).filter(|_| !is_hard(c)).map(|on| Entry::new(self.id("start-goods"), &self.t("start-goods"), &self.t("start-goods-help"), Value::Switch(on)));
             let entries: Vec<Entry> = goods.into_iter().chain(about.choices.iter().filter(choice).map(switch)).collect();
             if !entries.is_empty() {
                 page = page.with("cheats", Body::Options(entries.into()));
@@ -593,7 +616,7 @@ impl Menu {
 
     /// Who the computer player of a place is and how it cheats: from the place
     /// itself, guests may not have that one.
-    fn computer_story(&self, c: &Computer, handicap: Handicap, plain_start: bool) -> Body {
+    fn computer_story(&self, s: &Setup, n: u8, c: &Computer) -> Body {
         let known = ai::find(c);
         let about = known.as_ref().map(|a| a.about());
         let mut text = Vec::new();
@@ -606,13 +629,23 @@ impl Menu {
         if known.as_ref().is_some_and(|a| !a.has_tempers()) {
             text.push(self.t("temper-own"));
         }
-        if plain_start {
-            text.push(self.t("start-goods-off"));
+        match s.has_start_goods(n) {
+            Some(_) if is_hard(c) => {
+                text.push(self.t("start-goods-hard"));
+                if self.hard_is_roman(s) && s.place(n).is_some_and(|p| p.tribe.is_none()) {
+                    text.push(self.t("hard-by-chance"));
+                }
+            }
+            Some(false) => text.push(self.t("start-goods-off")),
+            _ => {}
         }
-        text.push(self.cheat_text(&c.cheats, c.head()));
-        text.push(self.handicap_text(handicap));
+        if c.ai == ai::S4_OWN && !self.can_be_hard(s, n) {
+            text.push(self.t("hard-romans"));
+        }
+        text.push(self.cheat_text(&c.cheats, c.head(), if c.ai == ai::S4_OWN { "strength-so" } else { "bonus-so" }));
+        text.push(self.handicap_text(s.handicap(n)));
         text.retain(|t| !t.is_empty());
-        Body::Story { title: self.computer_name(c).into(), text: text.join("\n\n").into(), pic: None }
+        Body::Story { title: self.with_bonus(s, n, c, self.computer_name(c)).into(), text: text.join("\n\n").into(), pic: None }
     }
 
     /// True: that was all, the sheet can go.
@@ -625,10 +658,7 @@ impl Menu {
         match (&e.what, name) {
             (What::Choose(l), "level") => {
                 if let Some(old) = s.place(n).and_then(|p| p.computer.clone()) {
-                    let mut new = Computer::new(&old.ai, *l as u8 + 1);
-                    // what people allowed it stays allowed
-                    let before = ai::find(&old).map(|a| a.about().cheats_at(old.level)).unwrap_or_default();
-                    old.cheats.iter().filter(|c| !before.contains(c)).for_each(|c| _ = new.set_cheat(*c, true));
+                    let new = as_allowed(Computer::new(&old.ai, *l as u8 + 1), &old);
                     self.set_by_hand(n, Some(new));
                 }
                 return false;
@@ -642,10 +672,7 @@ impl Menu {
             (What::Choose(b), "build") => {
                 let all = builds(&self.computers_here(s, n));
                 if let (Some(old), Some(new)) = (s.place(n).and_then(|p| p.computer.clone()), all.get(*b)) {
-                    let mut new = Computer::like(&new.ai, &old);
-                    // what people allowed it stays allowed
-                    let before = ai::find(&old).map(|a| a.about().cheats_at(old.level)).unwrap_or_default();
-                    old.cheats.iter().filter(|c| !before.contains(c)).for_each(|c| _ = new.set_cheat(*c, true));
+                    let new = as_allowed(Computer::like(&new.ai, &old), &old);
                     // (one that plays a single tribe plays that one)
                     let only = only_tribe(&new);
                     self.set_by_hand(n, Some(new));

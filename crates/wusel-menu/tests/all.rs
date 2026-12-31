@@ -15,6 +15,7 @@ mod online;
 mod pages;
 mod party;
 mod sources;
+mod strengths;
 mod typing;
 mod walks;
 mod watching;

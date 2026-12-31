@@ -129,6 +129,8 @@ pub struct Plan {
     pub goods_chosen: Option<bool>,
     /// Free places have computer players by themselves; as `goods_chosen`.
     pub filled: Option<bool>,
+    /// The bonus of a computer player is what somebody has chosen; else from a version in which many had it by themselves.
+    pub bonus_chosen: bool,
     /// The places that somebody has arranged one by one ([`Free::by_hand`](crate::pages::free::Free)).
     pub by_hand: BTreeSet<u8>,
     pub door: Door,
@@ -180,6 +182,7 @@ impl Plan {
             drawn: part(v, "drawn"),
             goods_chosen: part(v, "goods_chosen"),
             filled: part(v, "filled"),
+            bonus_chosen: part(v, "bonus_chosen"),
             by_hand: part(v, "by_hand"),
             door: part(v, "door"),
         };
@@ -294,6 +297,7 @@ impl Menu {
             drawn: self.areas_drawn(),
             goods_chosen: Some(at.goods.chosen),
             filled: Some(at.filled),
+            bonus_chosen: true,
             by_hand: at.by_hand.clone(),
             door: self.world.lobby.door,
             ..Plan::default()

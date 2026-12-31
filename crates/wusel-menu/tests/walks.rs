@@ -446,10 +446,10 @@ fn guests_see_the_handicap() {
     assert!(!d.menu.world.setup.as_ref().unwrap().handicap(4).is_none());
 }
 
-/// A computer player of Settlers IV begins with more than a person, as in the original, unless the host turns
-/// that off for its place. The other games have no such switch.
+/// A computer player of Settlers IV begins like a person, unless the host gives it the bonus that it had in the original. The
+/// other games have no such switch.
 #[test]
-fn goods_at_the_start_can_be_turned_off() {
+fn a_bonus_at_the_start_can_be_turned_on() {
     for game in [wusel_match::GameId::S4, wusel_match::GameId::S2] {
         let mut d = desk(sample::full());
         d.show("maps");
@@ -466,16 +466,17 @@ fn goods_at_the_start_can_be_turned_off() {
             assert_eq!(extra(&d), None);
             continue;
         }
-        assert_eq!(extra(&d), Some(true));
-        d.click("start-goods");
-        assert!(d.reads("extra goods at the start"), "{:?}", d.texts());
         assert_eq!(extra(&d), Some(false));
-        assert!(d.reads("Here it begins just like a person"), "{:?}", d.texts());
-        // it stays at another level
+        assert!(d.reads("It begins like a person, without a bonus"), "{:?}", d.texts());
+        d.click("start-goods");
+        assert_eq!(extra(&d), Some(true));
+        assert!(!d.reads("It begins like a person, without a bonus"), "{:?}", d.texts());
+        // it stays at another level, but not at hard
+        d.click(&format!("ai:{}@1", usual.ai));
+        assert_eq!(extra(&d), Some(true));
         d.click(&format!("ai:{}@3", usual.ai));
         assert_eq!(extra(&d), Some(false));
-        d.click("start-goods");
-        assert_eq!(extra(&d), Some(true));
+        assert!(d.at("start-goods").is_none() && d.reads("At hard there is no bonus"), "{:?}", d.texts());
     }
 }
 
