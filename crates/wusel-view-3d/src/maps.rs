@@ -322,11 +322,15 @@ pub const FIRST: Scale = Scale { field: 3.6, pixels: [32.0, 20.0], step: 4.0 };
 pub const FOURTH: Scale = Scale { field: 1.5, pixels: [24.0, 12.0], step: 0.051_562_5 * 24.0 };
 pub const SECOND: Scale = Scale { field: 6.0, pixels: [TRIANGLE_WIDTH as f32, TRIANGLE_HEIGHT as f32], step: HEIGHT_STEP as f32 };
 
+/// So much of a height is left in 3D. The flat pictures show a mountain by its height alone; here one looks at it from
+/// the side, and as high as there it is far too steep to build on by the look of it.
+const LOWER: f32 = 0.5;
+
 impl Scale {
-    /// Units for one step of height: on the slanted picture all heights are shorter.
+    /// Units for one step of height: on the slanted picture all heights are shorter, and here they are [`LOWER`].
     pub fn rise(&self) -> f32 {
         let tilt = Slant::tilt_of(self.pixels[0], self.pixels[1]);
-        self.step * self.field / self.pixels[0] / tilt.cos()
+        LOWER * self.step * self.field / self.pixels[0] / tilt.cos()
     }
 
     /// What a camera has to know of it.
