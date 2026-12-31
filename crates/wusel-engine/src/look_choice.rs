@@ -3,7 +3,7 @@
 //! The choice of graphics over a match, and that of the size of the interface, in all games. One key goes on to the next
 //! graphics, softly ([`crate::fade`]); the choice comes up with it, shows which ones they are, and goes again by itself.
 //! Another key opens and closes the one of the sizes, and two more go on to the next size and to the one before without
-//! it. A click takes one of them, and the match goes on below. Only what is possible here stands in it
+//! it. A click takes one of them, and the match goes on below; a cross in the corner closes it. Only what is possible here stands in it
 //! ([`crate::pictures`], [`crate::panel_size`]). It looks like all else over a match ([`crate::flat`]).
 
 use crate::camera::Camera;
@@ -34,6 +34,9 @@ const INNER: [f32; 2] = [14.0, 7.0];
 /// A line of letters, and the title with what is free below it.
 const LINE: f32 = 20.0;
 const TITLE: f32 = 28.0;
+/// The cross in the upper right corner, and how far it is from the edges.
+const CROSS: f32 = 26.0;
+const CORNER: f32 = 6.0;
 /// So far from the upper edge it begins at least: the peace and up to two lines for the people there stand above it.
 const TOP: f32 = 66.0;
 /// In Widelands there is nothing above, and its messages begin a little below.
@@ -114,6 +117,7 @@ pub(crate) struct Choice {
 struct Laid {
     all: Rect,
     names: Vec<Rect>,
+    cross: Rect,
 }
 
 /// Names that are so wide, in as many rows as they need, below a title: in the middle of a window that is so wide, from
@@ -129,7 +133,9 @@ fn laid(wide: &[f32], title: f32, window: f32, top: f32, k: f32) -> Laid {
         }
         rows.last_mut().unwrap().push(w);
     }
-    let inner = rows.iter().map(|r| width(r)).fold(title.min(room), f32::max);
+    // (the title is in the middle, with the cross beside it)
+    let headed = title + 2.0 * (CORNER + CROSS + GAP - PAD);
+    let inner = rows.iter().map(|r| width(r)).fold(headed.min(room), f32::max);
     let all = [((window - (inner + 2.0 * PAD) * k) / 2.0).round(), top, (inner + 2.0 * PAD) * k, (2.0 * PAD + TITLE + rows.len() as f32 * (high + GAP) - GAP) * k];
     let mut names = Vec::new();
     for (n, row) in rows.iter().enumerate() {
@@ -139,7 +145,8 @@ fn laid(wide: &[f32], title: f32, window: f32, top: f32, k: f32) -> Laid {
             x += w + GAP;
         }
     }
-    Laid { all, names }
+    let cross = [all[0] + all[2] - (CORNER + CROSS) * k, top + CORNER * k, CROSS * k, CROSS * k];
+    Laid { all, names, cross }
 }
 
 fn on([x, y, w, h]: Rect, (px, py): (f32, f32)) -> bool {
@@ -173,6 +180,12 @@ impl Choice {
         }
         let n = self.laid.names.iter().position(|r| on(*r, at));
         Some(n.and_then(|n| self.list.all.get(n)).map(|l| l.0))
+    }
+
+    /// Whether a press there is for the cross: the whole corner counts, for fingers.
+    fn on_cross(&self, at: (f32, f32)) -> bool {
+        let [x, y, _, h] = self.laid.cross;
+        on(self.laid.all, at) && at.0 >= x && at.1 < y + h
     }
 }
 
@@ -234,6 +247,17 @@ pub(crate) fn event(r: &mut Running, event: &WindowEvent) -> bool {
             r.choice.stay();
         }
     }
+    // (what began on it ends there, also when the cross has closed it meanwhile)
+    match event {
+        WindowEvent::MouseInput { state: ElementState::Released, button: MouseButton::Left, .. } => return std::mem::take(&mut r.choice.pressed),
+        WindowEvent::Touch(t) if r.choice.finger == Some(t.id) => {
+            if matches!(t.phase, TouchPhase::Ended | TouchPhase::Cancelled) {
+                r.choice.finger = None;
+            }
+            return true;
+        }
+        _ => {}
+    }
     let Some((who, _)) = r.choice.open else { return false };
     let at = match event {
         WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed && !event.repeat => {
@@ -244,14 +268,7 @@ pub(crate) fn event(r: &mut Running, event: &WindowEvent) -> bool {
             return leaves;
         }
         WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } => r.choice.pointer,
-        WindowEvent::MouseInput { state: ElementState::Released, button: MouseButton::Left, .. } => return std::mem::take(&mut r.choice.pressed),
         WindowEvent::Touch(t) if t.phase == TouchPhase::Started => (t.location.x as f32, t.location.y as f32),
-        WindowEvent::Touch(t) if r.choice.finger == Some(t.id) => {
-            if matches!(t.phase, TouchPhase::Ended | TouchPhase::Cancelled) {
-                r.choice.finger = None;
-            }
-            return true;
-        }
         _ => return false,
     };
     // (a press beside it is for the match, and closes it)
@@ -260,6 +277,10 @@ pub(crate) fn event(r: &mut Running, event: &WindowEvent) -> bool {
         r.window.request_redraw();
         return false;
     };
+    if r.choice.on_cross(at) {
+        r.choice.close();
+        r.window.request_redraw();
+    }
     match event {
         WindowEvent::Touch(t) => r.choice.finger = Some(t.id),
         _ => r.choice.pressed = true,
@@ -359,6 +380,10 @@ impl Pane {
             self.boxes.draw((dev, q), &mut self.atlas, &mut self.batch, flat::larger(look, k), r.map(f32::round), flat::ALL);
             say(name, LETTERS, ink, *r, &mut self.batch, &mut self.atlas);
         }
+        if on(laid.cross, pointer) {
+            self.boxes.draw((dev, q), &mut self.atlas, &mut self.batch, flat::larger(flat::OVER, k), laid.cross.map(f32::round), flat::ALL);
+        }
+        say("×", CROSS, flat::INK, laid.cross, &mut self.batch, &mut self.atlas);
         self.batch.fade(share);
         let view = Camera { center: [w as f32 / 2.0, h as f32 / 2.0], zoom: 1.0 }.matrix(w, h);
         self.pipe.prepare(dev, q, &self.batch, view);
@@ -395,7 +420,10 @@ mod tests {
             let l = laid(&[70.0, 20.0, 74.0, 76.0], 60.0, window, 40.0, k);
             assert_eq!(l.names.len(), 4);
             assert!(l.all[0] >= 0.0 && l.all[0] + l.all[2] <= window, "{window} {k}: {l:?}");
-            assert!(l.names.iter().all(|r| inside(*r, l.all)), "{window} {k}: {l:?}");
+            assert!(l.names.iter().chain([&l.cross]).all(|r| inside(*r, l.all)), "{window} {k}: {l:?}");
+            assert!(l.names.iter().all(|r| r[1] >= l.cross[1] + l.cross[3]), "{window} {k}: {l:?}");
+            // the title has its room between two corners
+            assert!((l.all[2] - 60.0 * k) / 2.0 > l.all[0] + l.all[2] - l.cross[0], "{window} {k}: {l:?}");
             for (n, a) in l.names.iter().enumerate() {
                 assert!(l.names[..n].iter().all(|b| a[0] >= b[0] + b[2] || a[1] >= b[1] + b[3]), "{window} {k}: {l:?}");
             }
@@ -437,6 +465,10 @@ mod tests {
         // beside them nothing is taken, and the match does not get it either; further away it does
         assert_eq!(c.press((c.laid.all[0] + 2.0, c.laid.all[1] + 2.0)), Some(None));
         assert_eq!(c.press((5.0, 700.0)), None);
+        // the cross takes none of them, and nothing else is the cross
+        let cross = middle(c.laid.cross);
+        assert_eq!((c.press(cross), c.on_cross(cross)), (Some(None), true));
+        assert!(names.iter().all(|r| !c.on_cross(middle(*r))) && !c.on_cross((c.laid.all[0] + 2.0, c.laid.all[1] + 2.0)) && !c.on_cross((1279.0, 0.0)));
         c.open = Some((Who::Table, Kind::Sizes));
         c.close();
         assert!(!c.is_open() && c.press(middle(names[0])).is_none());
