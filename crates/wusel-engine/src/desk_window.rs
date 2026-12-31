@@ -3,6 +3,7 @@
 //! The window among everything else on the desk: which screen it is on, whether the pointer may
 //! leave it during a match, and what becomes of the match while another window has the keyboard.
 //! All of that only where the player wants it (options `screen`, `keep_pointer`, `pause_away`).
+//! On X11 it also sees to it that clicks with Alt reach the match.
 
 use crate::session::Session;
 use crate::{Running, hold, home, input, options};
@@ -96,13 +97,25 @@ fn is_kept(r: &Running) -> bool {
         && !home::over::is_open(r)
 }
 
+/// Alt is held in a match of Settlers IV, where a click with it sends soldiers away without fighting, or
+/// takes all of a kind. Many desktops on X11 move or resize the window with it instead (i3, Xfce), and the
+/// match hears nothing. They get no clicks as long as a program has the pointer.
+fn wants_alt(r: &Running) -> bool {
+    r.alt && r.focused && r.scene.is_some() && !home::over::is_open(r) && is_x11(&r.window)
+}
+
+fn is_x11(window: &Window) -> bool {
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    window.window_handle().is_ok_and(|h| matches!(h.as_raw(), RawWindowHandle::Xlib(_) | RawWindowHandle::Xcb(_)))
+}
+
 fn keep_pointer(r: &mut Running) {
     // (while the map is dragged the pointer is held anyway, and let go afterwards)
     if r.hold.from().is_some() {
         r.desk.asked = None;
         return;
     }
-    let keep = is_kept(r);
+    let keep = is_kept(r) || wants_alt(r);
     if !keep && !r.desk.kept || keep && r.desk.kept && r.desk.asked.is_some_and(|t| t.elapsed() < AGAIN) {
         return;
     }

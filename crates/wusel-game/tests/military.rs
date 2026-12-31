@@ -1137,6 +1137,42 @@ fn an_order_in_the_middle_of_a_blow() {
     }
 }
 
+/// Sent away without fighting (Alt), soldiers leave a fight they are in the middle of: once the blow is
+/// over they go, and strike nobody on the way. With an ordinary order they go on fighting.
+#[test]
+fn soldiers_are_pulled_out_of_a_fight() {
+    for forced in [true, false] {
+        let Some(mut g) = game(ISSOS) else { return };
+        let a = open_cell(&g, g.players[0].start);
+        clear_units_near(&mut g, a, 40);
+        let far = open_away(&g, a, a, 25);
+        let own: Vec<Id> = (0..4).map(|_| spawn(&mut g, 1, 31, a)).collect();
+        let foes: Vec<Id> = (0..4).map(|_| spawn(&mut g, 2, 31, a.offset(3, 0))).collect();
+        for id in own.iter().chain(&foes) {
+            g.entities.get_mut(*id).unwrap().health = 100_000;
+        }
+        let strikes = |g: &Game, id: &Id| g.unit(*id).unwrap().attack_until > g.tick;
+        run_until(&mut g, 400, |g| own.iter().filter(|id| strikes(g, id)).count() >= 2).expect("they fight");
+        let flags = if forced { wusel_game::orders::mv::FORCED } else { 0 };
+        g.step(&[(1, Command::MoveUnits { player: 1, ids: own.clone(), to: far, flags })]);
+        let last = own.iter().map(|id| g.unit(*id).unwrap().attack_until).max().unwrap();
+        while g.tick <= last {
+            g.step(&[]);
+        }
+        let mut blows = 0;
+        for _ in 0..100 {
+            g.step(&[]);
+            blows += own.iter().filter(|id| strikes(&g, id)).count();
+        }
+        let gone = own.iter().filter(|id| g.entities.get(**id).unwrap().pos.dist(far) + 5 < a.dist(far)).count();
+        if forced {
+            assert_eq!((blows, gone), (0, own.len()), "all of them are away");
+        } else {
+            assert!(blows > 0, "they go on fighting");
+        }
+    }
+}
+
 /// The same for a medic: in the original he heals nobody then, and keeps his charge.
 #[test]
 fn an_order_in_the_middle_of_healing() {
