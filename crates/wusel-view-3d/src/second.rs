@@ -375,6 +375,11 @@ enum At {
     Pile,
 }
 
+/// So many nodes around its own a yard changes the ground.
+fn reach(shape: &Shape, yard: &Yard) -> i32 {
+    ((1.8 * yard.level / (0.8 * shape.field)).ceil() as i32 + 1).max(4)
+}
+
 /// The one in the middle, by size.
 fn middle(mut all: Vec<f32>) -> f32 {
     let half = all.len() / 2;
@@ -752,6 +757,7 @@ impl Second {
             self.roads.clone_from(&told.roads);
         }
         let mut yards = [Vec::new(), Vec::new()];
+        let game = self.game;
         for thing in &scene.things {
             let node = self.node(thing.x, thing.y);
             let index = shape.index(node) as u32;
@@ -775,10 +781,22 @@ impl Second {
                     if let Some(stood) = self.houses.get_mut(&index) {
                         stood.stamp = stamp;
                         if stood.yard.is_none() && info.stage != Built::Levelling {
-                            let yard = yard(self.game, &shape, node, &stood.fit);
+                            let mut yard = yard(self.game, &shape, node, &stood.fit);
+                            if self.game == Game::First {
+                                // No water is lifted with the ground, and no mountain is cut off above a mine
+                                let wet = |step: Node| {
+                                    let (c, r) = game.told(&shape, (node.0 + step.0, node.1 + step.1));
+                                    let there = told.terrains[r as usize * usize::from(told.width) + c as usize];
+                                    there.iter().any(|id| game.ground(self.landscape, *id).wet())
+                                };
+                                let near = (-6..=6).flat_map(|r| (-6..=6).map(move |c| (c, r))).filter(|step| wet(*step));
+                                let shore = near.map(|step| shape.place(step)).map(|[x, z]| x.hypot(z) - 1.5 * shape.field).fold(f32::MAX, f32::min);
+                                let mine = matches!(info.kind, Building::GraniteMine | Building::CoalMine | Building::IronMine | Building::GoldMine);
+                                yard.level = if mine { yard.wide } else { yard.level.min(shore / 1.8).max(yard.wide) };
+                            }
                             stood.yard = Some(yard);
                             yards[1].push(yard);
-                            moved.push((node, 4));
+                            moved.push((node, reach(&shape, &yard)));
                         }
                     }
                 }
@@ -786,7 +804,7 @@ impl Second {
                 Told::Nature(NatureInfo::Pile(_) | NatureInfo::Ashes, _) => {
                     let pile = self.piles.entry(index).or_insert_with(|| {
                         let at = shape.place(node);
-                        let yard = Yard { at, wide: PILE, way: at, across: 1.0 };
+                        let yard = Yard { at, wide: PILE, level: PILE, way: at, across: 1.0 };
                         yards[1].push(yard);
                         moved.push((node, 2));
                         (stamp, yard)
@@ -807,7 +825,6 @@ impl Second {
                 _ => {}
             }
         }
-        let game = self.game;
         let stays = |node: Node, last: u32| last == stamp || !rows.contains(&(game.told(&shape, node).1 as usize));
         self.piles.retain(|index, (told, yard)| {
             let node = (*index as i32 % shape.columns, *index as i32 / shape.columns);
@@ -830,7 +847,8 @@ impl Second {
         self.houses.retain(|index, stood| {
             if stood.stamp != stamp {
                 yards[0].extend(stood.yard);
-                moved.push(((*index as i32 % shape.columns, *index as i32 / shape.columns), 4));
+                let far = stood.yard.map_or(4, |yard| reach(&shape, &yard));
+                moved.push(((*index as i32 % shape.columns, *index as i32 / shape.columns), far));
             }
             stood.stamp == stamp
         });

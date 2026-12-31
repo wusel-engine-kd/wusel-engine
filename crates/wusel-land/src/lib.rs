@@ -142,6 +142,8 @@ pub struct Yard {
     pub at: [f32; 2],
     /// From there to its furthest wall
     pub wide: f32,
+    /// So far around its middle the ground is level
+    pub level: f32,
     /// Where the way from its door ends, and how wide that is
     pub way: [f32; 2],
     pub across: f32,
@@ -171,12 +173,12 @@ struct Squares {
 impl Yard {
     /// So far around it and its way something changes.
     fn reach(&self) -> f32 {
-        1.9 * self.wide + 1.5
+        1.9 * self.wide.max(self.level) + 1.5
     }
 
     /// How much the ground there has its height, from 0 to 1.
     fn level(&self, place: [f32; 2]) -> f32 {
-        let level = 1.0 - ((far(place, self.at) - self.wide) / (0.8 * self.wide)).clamp(0.0, 1.0);
+        let level = 1.0 - ((far(place, self.at) - self.level) / (0.8 * self.level)).clamp(0.0, 1.0);
         level * level * (3.0 - 2.0 * level)
     }
 
@@ -187,6 +189,27 @@ impl Yard {
 
     fn way(&self) -> Way {
         Way { from: self.at, to: self.way, wide: self.across }
+    }
+}
+
+/// The height of the ground where the yards of several houses meet: there is no step from one to the next.
+#[derive(Clone, Copy, Default)]
+struct Agreed {
+    height: f32,
+    /// How much the ground has it: as much as the nearest yard wants
+    most: f32,
+    weight: f32,
+}
+
+impl Agreed {
+    fn add(&mut self, height: f32, level: f32) {
+        if level > 0.0 {
+            // (close to a house nobody else has a say)
+            let weight = level * level / (1.001 - level);
+            self.weight += weight;
+            self.height += (height - self.height) * weight / self.weight;
+            self.most = self.most.max(level);
+        }
     }
 }
 
@@ -564,7 +587,7 @@ impl Land {
 
     /// A yard has come or gone.
     fn settled(&mut self, yard: &Yard) {
-        self.touched.push(Touched::Nodes(Self::nodes([yard.at; 2], 1.8 * yard.wide, &self.shape)));
+        self.touched.push(Touched::Nodes(Self::nodes([yard.at; 2], 1.8 * yard.level, &self.shape)));
         self.worn_by([yard.at; 2], 1.3 * yard.wide);
         self.worn_by([yard.at, yard.way], yard.across);
     }
@@ -657,30 +680,27 @@ impl Land {
     /// The height a yard wants there and how much.
     fn levelled(&self, place: [f32; 2]) -> Option<[f32; 2]> {
         let [yards, _] = self.squares.at.get(&Squares::of(place))?;
-        let mut found: Option<[f32; 2]> = None;
+        let mut found: Option<Agreed> = None;
         for (yard, height) in yards.iter().map(|n| &self.squares.yards[*n as usize]) {
-            let level = yard.level(place);
-            let old = found.unwrap_or([*height, 0.0]);
-            found = Some(if level > old[1] { [*height, level] } else { old });
+            found.get_or_insert_default().add(*height, yard.level(place));
         }
-        found
+        found.map(|agreed| [agreed.height, agreed.most])
     }
 
     /// That, and how trodden the ground is.
     fn trodden(&self, place: [f32; 2]) -> Option<([f32; 2], f32)> {
         let [yards, ways] = self.squares.at.get(&Squares::of(place))?;
-        let mut found: Option<([f32; 2], f32)> = None;
+        let mut found: Option<(Agreed, f32)> = None;
         for (yard, height) in yards.iter().map(|n| &self.squares.yards[*n as usize]) {
-            let level = yard.level(place);
-            let old = found.unwrap_or(([*height, 0.0], 0.0));
-            let height = if level > old.0[1] { [*height, level] } else { old.0 };
-            found = Some((height, yard.trodden(place).max(yard.way().trodden(place)).max(old.1)));
+            let (agreed, on) = found.get_or_insert_default();
+            agreed.add(*height, yard.level(place));
+            *on = on.max(yard.trodden(place)).max(yard.way().trodden(place));
         }
         for way in ways.iter().map(|n| &self.squares.ways[*n as usize]) {
-            let old = found.unwrap_or(([0.0; 2], 0.0));
-            found = Some((old.0, old.1.max(way.trodden(place))));
+            let (_, on) = found.get_or_insert_default();
+            *on = on.max(way.trodden(place));
         }
-        found
+        found.map(|(agreed, on)| ([agreed.height, agreed.most], on))
     }
 
     /// Lets the ground fall below the water, the further from the shore the deeper.
@@ -985,7 +1005,7 @@ mod tests {
         let grounds = (0..80).map(|i| if i % 10 < 6 { Ground::Meadow } else { Ground::Water }).collect();
         let heights = (0..80).map(|i| (i * 37 % 11) as f32 * 0.2).collect();
         let mut land = Land::new(shape, heights, Cover::Nodes(grounds), &[(4, 4)]);
-        land.build(&[Yard { at: [12.0, 24.0], wide: 5.0, way: [12.0, 33.0], across: 0.8 }]);
+        land.build(&[Yard { at: [12.0, 24.0], wide: 5.0, level: 5.0, way: [12.0, 33.0], across: 0.8 }]);
         let mut wet = 0;
         for i in 0..900 {
             let [column, row] = [(i % 30) as f32 * 0.33, (i / 30) as f32 * 0.26];
@@ -1033,7 +1053,7 @@ mod tests {
         let mut land = land(Some(4), |_, _| Ground::Meadow);
         let [x, z] = land.shape.place((4, 4));
         let (high, far) = (land.height(x, z), land.height(x + 24.0, z));
-        land.build(&[Yard { at: [x, z], wide: 5.0, way: [x, z + 9.0], across: 0.8 }]);
+        land.build(&[Yard { at: [x, z], wide: 5.0, level: 5.0, way: [x, z + 9.0], across: 0.8 }]);
         for (dx, dz) in [(0.0, 0.0), (4.0, 0.0), (-3.0, 3.0), (0.0, -4.5)] {
             assert!((land.height(x + dx, z + dz) - high).abs() < 1e-3);
         }
@@ -1046,6 +1066,20 @@ mod tests {
         // The same place, once round the world
         let [right, _] = land.shape.again().unwrap();
         assert!((land.height(x + right[0] + 3.0, z + right[1]) - high).abs() < 1e-3);
+    }
+
+    /// A small house beside a large one on a slope: nowhere a step in the ground between them.
+    #[test]
+    fn yards_meet_without_a_step() {
+        let mut land = land(Some(4), |_, _| Ground::Meadow);
+        let ([x, z], [a, b]) = (land.shape.place((4, 4)), land.shape.place((6, 4)));
+        land.raise(&[((6, 4), 30.0), ((7, 4), 30.0)]);
+        let yard = |at: [f32; 2], wide| Yard { at, wide, level: wide, way: at, across: 0.8 };
+        land.build(&[yard([x, z], 7.0), yard([a, b], 3.0)]);
+        let along: Vec<f32> = (0..=400).map(|i| i as f32 / 400.0).map(|k| land.height(x + (a - x) * k, z + (b - z) * k)).collect();
+        let all = (along[400] - along[0]).abs();
+        let step = along.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f32::max);
+        assert!(all > 5.0 && step < 0.06 * all, "{step} of {all}");
     }
 
     /// Whatever is done to a land, it is as if it had been so from the beginning.
@@ -1070,7 +1104,7 @@ mod tests {
             let mut net = land.net(parts);
             let mut roads = land.roads(6);
             let places = [(1, 1), (0, 7), (5, 3)].map(|n| shape.place(n));
-            let yard = |i: usize| Yard { at: places[i], wide: 5.0, way: [places[i][0], places[i][1] + 9.0], across: 0.8 };
+            let yard = |i: usize| Yard { at: places[i], wide: 5.0, level: 5.0, way: [places[i][0], places[i][1] + 9.0], across: 0.8 };
             let way = Way { from: places[0], to: places[2], wide: 1.0 };
             land.build(&[yard(1), yard(0)]);
             land.tread(&[way]);

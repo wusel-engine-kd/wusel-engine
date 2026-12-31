@@ -223,7 +223,10 @@ pub fn yard(game: Game, shape: &Shape, node: Node, fit: &Fit) -> Yard {
     } else {
         [at[0] + 0.2 * fit.wide, at[1] + 0.75 * fit.wide]
     };
-    Yard { at, wide: fit.wide * if flagged { 0.3 } else { 0.26 }, way, across: across(game) }
+    let wide = fit.wide * if flagged { 0.3 } else { 0.26 };
+    // (the houses of the first game stand on any slope, and their bases of stone are as wide as they are)
+    let level = if game == Game::First { 0.55 * fit.wide } else { wide };
+    Yard { at, wide, level, way, across: across(game) }
 }
 
 /// So many fields of the game in nodes.

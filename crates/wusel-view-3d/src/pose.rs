@@ -620,7 +620,7 @@ mod tests {
             let heights = (0..shape.nodes() as i32).map(|i| high(i % 64, top)).collect();
             let mut land = Land::new(shape, heights, Cover::Triangles(vec![[wusel_land::Ground::Meadow; 2]; shape.nodes()]), &[]);
             let at = shape.place((36, 20));
-            land.build(&[wusel_land::Yard { at, wide: 7.0, way: [at[0], at[1] + 9.0], across: 2.0 }]);
+            land.build(&[wusel_land::Yard { at, wide: 7.0, level: 7.0, way: [at[0], at[1] + 9.0], across: 2.0 }]);
             for zoom in [1.0, 2.0, 4.0] {
                 let begin = [(at[0] - 12.0) / 6.0 * 56.0, at[1] / (6.0 * DEEP) * 28.0];
                 let first = site(&land, begin, zoom);
