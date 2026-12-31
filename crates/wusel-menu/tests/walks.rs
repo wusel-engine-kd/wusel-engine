@@ -1772,6 +1772,26 @@ fn the_search_finds_what_is_experimental() {
     assert_eq!(entries(&d), ["head:count", "opt:test_versions"]);
 }
 
+/// What nobody has approved for Settlers IV yet stands below the band there, and nowhere else.
+#[test]
+fn what_waits_stands_below_the_band() {
+    let Some(&key) = wusel_options::WAITING.iter().next() else { return };
+    let mut w = sample::original(GameId::S4);
+    let like = w.options.iter().find(|o| o.key == "guests").cloned().unwrap();
+    w.options.retain(|o| o.key != key);
+    w.options.push(Opt { key: "experimental".into(), value: 0, ..like.clone() });
+    w.options.push(Opt { key: key.into(), value: 1, games: Vec::new(), presets: Some([0, 0, 1]), ..like });
+    let mut d = desk(w);
+    d.show("options");
+    tab(&mut d, "Interface");
+    let line = format!("opt:{key}");
+    assert!(!entries(&d).contains(&line), "{:?}", entries(&d));
+    d.say("tries", What::Press);
+    let all = entries(&d);
+    let at = |name: &str| all.iter().position(|e| e == name).unwrap_or_else(|| panic!("{name} not in {all:?}"));
+    assert!(at("head:tries") < at(&line), "{all:?}");
+}
+
 /// What somebody changed is behind one line, each with its way back.
 #[test]
 fn what_is_changed_and_the_way_back() {

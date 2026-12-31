@@ -176,6 +176,23 @@ fn covered(d: &mut Desk) -> Vec<String> {
     d.ui.places().into_iter().filter(|(i, r)| *i != id("continue") && r.overlaps(&card, 0.5)).map(|(i, _)| format!("the last match lies over {i:?}")).collect()
 }
 
+/// The button for what is experimental is at the upper right in the settings of every game.
+#[test]
+fn what_is_experimental_is_at_the_right() {
+    for game in GAMES {
+        let Some(folder) = desk::folder(game) else { continue };
+        for (w, h) in [(1280.0, 720.0), (1024.0, 768.0), (1920.0, 1080.0)] {
+            let mut all = world("full", game);
+            let like = all.options.iter().find(|o| o.key == "guests").cloned().expect("a switch");
+            all.options.push(wusel_menu::world::Opt { key: "experimental".into(), value: 1, ..like });
+            let mut d = Desk::new(game, &folder, "de", Screen::new(w, h), all);
+            d.show("options");
+            let at = d.ui.rect(id("tries")).unwrap_or_else(|| panic!("{game:?} {w}x{h}: no button"));
+            assert!(at.x > d.ui.screen().w * 0.4 && at.y < d.ui.screen().h * 0.2, "{game:?} {w}x{h}: {at:?}");
+        }
+    }
+}
+
 /// On a phone all ways into a match are in view at once, with and without a last match.
 #[test]
 fn a_phone_shows_every_way_into_a_match() {

@@ -802,7 +802,9 @@ fn heading(page: &Page, mut right: Vec<Node>) -> Option<Node> {
     right.splice(0..0, skin::tried_of(page));
     let mut kids: Vec<Node> = (!page.note.is_empty()).then(|| note(&page.note).lines(2).wide()).into_iter().collect();
     if !right.is_empty() {
-        kids.push(turning(right).gap(20.0).align(Align::End, Align::Center));
+        let all = turning(right).gap(20.0).align(Align::End, Align::Center);
+        // (the button for what is experimental is at the right on every page, also where nothing stands before it)
+        kids.push(if kids.is_empty() && page.part(TRIES).is_some() { all.wide() } else { all });
     }
     (!kids.is_empty()).then(|| turning(kids).gap(24.0))
 }

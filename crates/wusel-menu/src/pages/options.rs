@@ -104,10 +104,15 @@ impl Menu {
     /// Something that is still being tried out, and nobody has asked for that.
     pub(crate) fn left_out(&self, o: &Opt) -> bool {
         // (where all is about Settlers IV, what it shares with others has nothing to say either)
-        let waits = is_waiting(o) || self.is_page_of_four() && wusel_options::WAITING.contains(&&*o.key);
+        let waits = self.waits(o);
         // (what somebody has switched on in the match can be switched off here)
         let chosen = o.presets.is_none() && o.value != 0 && o.key != "test_versions";
         (is_trial(o) && !chosen || waits) && !self.experiments()
+    }
+
+    /// Nobody has approved it for the game all is about here.
+    fn waits(&self, o: &Opt) -> bool {
+        is_waiting(o) || self.is_page_of_four() && wusel_options::WAITING.contains(&&*o.key)
     }
 
     /// The button that shows what is still being tried out, or hides it: at the same place on every page that has such things.
@@ -318,7 +323,7 @@ impl Menu {
             changed: o.presets.is_some_and(|p| o.in_game(p[base.min(2)], game) != value),
             off: o.off.is_some() || fixed,
             shut: u16::from(self.is_shut(o, 0) && value != 0),
-            mark: (is_trial(o) || is_waiting(o)).then(|| (Sign::Trial, self.t("experimental").into())),
+            mark: (is_trial(o) || self.waits(o)).then(|| (Sign::Trial, self.t("experimental").into())),
             ..Entry::new(self.id(&format!("opt:{}", o.key)), &self.option_name(o), &self.option_help(o, value), control)
         }
     }
@@ -852,7 +857,7 @@ impl Menu {
 
     /// The lines of an option that was found.
     fn found_lines(&self, o: &Opt) -> Vec<Entry> {
-        let place: Rc<str> = self.place_of(o).1.into();
+        let place: Rc<str> = if self.waits(o) { self.t("tries-word") } else { self.place_of(o).1 }.into();
         let press = |name: &str, says: String| Entry { place: place.clone(), ..Entry::new(self.id(&format!("{name}:{}", o.key)), &self.option_name(o), &self.option_help(o, self.option_value(o)), Value::Press(says.into())) };
         if self.left_out(o) {
             // (nothing is missing without a word: one press, and it can be set)
@@ -867,7 +872,7 @@ impl Menu {
             }];
         }
         // (what no page shows is simply on in Modern)
-        let always = o.kind == OptKind::Switch && self.home_of(o).is_none() && o.presets.is_some_and(|p| p[0] == 0 && p[2] != 0);
+        let always = !self.waits(o) && o.kind == OptKind::Switch && self.home_of(o).is_none() && o.presets.is_some_and(|p| p[0] == 0 && p[2] != 0);
         let says = if always { self.t("options-always") } else { String::new() };
         self.lines_of(o).into_iter().map(|e| Entry { place: place.clone(), note: if e.note.is_empty() { says.as_str().into() } else { e.note.clone() }, ..e }).collect()
     }
@@ -963,7 +968,12 @@ impl Menu {
                 }
             }
             STEERING if !self.world.controls.is_empty() => all.insert(0, self.keys_entry()),
-            "s4" => all.extend(self.starts_entry()),
+            "s4" => {
+                all.extend(self.starts_entry());
+                // (what waits for a word about this game is seen there by whoever asks for experimental things)
+                let waits = |o: &&Opt| self.waits(o) && self.home_of(o).is_none() && self.is_of_use(o) && !self.left_out(o);
+                all.extend(self.world.options.iter().filter(waits).flat_map(|o| self.lines_of(o)));
+            }
             _ => {}
         }
         all
