@@ -1068,10 +1068,10 @@ impl Ui {
                     self.extras.push(Extra { tip: Some(tr!("ui-chains-house")), ..ask });
                 }
             } else if n == "GUI_CT_WRKAR_TT" || n == "GUI_CTB_WORKAREA_TT" {
-                let priests = way == Some(Way::Priests);
+                let priests = way == Some(Way::Priests) || site.is_none() && sends_priests(g, tribe, btype);
                 self.set_hidden(c, k.id, !wa && !priests);
                 self.set_pressed(c, k.id, self.work_area == Some(id));
-                if let Some(s) = self.ctl(c, k.id).filter(|_| c == super::sites::PAGE) {
+                if let Some(s) = self.ctl(c, k.id).filter(|_| [super::sites::PAGE, super::hospital::PAGE].contains(&c)) {
                     s.tip = priests.then(|| tr!("ui-priests-place"));
                 }
             } else if n.contains("SDBAR")
@@ -1179,11 +1179,6 @@ impl Ui {
         }
         if site.is_some() {
             self.show_site_buttons(way, self.context_container(g, tribe, btype, false));
-        }
-        if site.is_none() && sends_priests(g, tribe, btype) {
-            let (x, y) = (f32::from(cont.x) + 12.0, f32::from(cont.y) + 180.0);
-            let on = self.work_area == Some(id);
-            self.extras.push(Extra { on, ..Extra::local([x, y, 160.0, 26.0], tr!("ui-priests-place"), Local::WorkArea(id)) });
         }
         // small labels left of the picture: site progress
         let small: Vec<Control> = cont

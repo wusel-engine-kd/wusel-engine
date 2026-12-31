@@ -429,8 +429,7 @@ fn a_site_shows_what_can_be_set() {
                     ui.leave_modes();
                 }
                 let way = way.filter(|_| on);
-                // none of our own; of the game's those that the finished house has, too
-                assert!(!ui.extras.iter().any(|e| matches!(e.local, Some(Local::WorkArea(_)))), "{name}, tribe {tribe}, {on}");
+                // of the game's buttons those that the finished house has, too
                 let finished = ui.context_container(&g, tribe, btype, false);
                 let seen_on = |ui: &Ui, page: usize| -> Vec<Control> { ui.container(page).unwrap().controls.iter().filter(|k| super::can_be_pointed_at(k.kind) && !ui.ctl_ref(page, k.id).is_some_and(|s| s.hidden)).cloned().collect() };
                 let all = seen_on(&ui, 14);
@@ -511,6 +510,21 @@ fn a_site_shows_what_can_be_set() {
                         press_on(&mut ui, &g, 14, area.id);
                         assert!(ui.work_area == Some(id) && ui.is_open(14), "{name}");
                         ui.leave_modes();
+                        // the finished temple has the same one, unless its priests wait at the door
+                        let page = super::hospital::PAGE;
+                        let mut done = g.clone();
+                        done.entities.building_mut(id).unwrap().site = None;
+                        look(&mut ui, &done);
+                        let area = ui.by_tip(page, "GUI_CT_WRKAR_TT").unwrap();
+                        let button = ui.ctl_ref(page, area.id).unwrap();
+                        assert!(ui.is_open(page) && !button.hidden && button.tip.is_some(), "{name}, tribe {tribe}");
+                        press_on(&mut ui, &done, page, area.id);
+                        assert!(ui.work_area == Some(id) && ui.is_open(page), "{name}, tribe {tribe}");
+                        press_on(&mut ui, &done, page, area.id);
+                        assert!(ui.work_area.is_none(), "{name}, tribe {tribe}: a second press ends it");
+                        done.tweaks.priests_place = false;
+                        look(&mut ui, &done);
+                        assert!(ui.ctl_ref(page, area.id).unwrap().hidden, "{name}, tribe {tribe}");
                     }
                 }
             }
@@ -688,7 +702,7 @@ fn own_place(ui: &Ui, e: &Extra) -> Option<(&'static str, usize)> {
         Local::TryThings => "simulation",
         // (above each of the pages with statistics)
         Local::Standing => return None,
-        Local::WorkArea(_) | Local::ToolSooner(_) => return None,
+        Local::ToolSooner(_) => return None,
         Local::ShamanCast(_) | Local::TradePick(_) | Local::Target { .. } | Local::Targets | Local::Ware(_) | Local::Free | Local::Take(_) | Local::Find(_) | Local::Many { .. } | Local::Chains(_) => return None,
         Local::Good(_) | Local::Page(_) | Local::Fold | Local::Below(_) | Local::Turn { .. } | Local::Corner { .. } | Local::Unfold(_) | Local::EditSlots | Local::Squad(_) => return None,
     };

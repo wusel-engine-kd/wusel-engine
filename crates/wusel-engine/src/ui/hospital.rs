@@ -1,11 +1,13 @@
 //! The button for the working area on the page of a finished hospital (the option `healer_area`).
 //! In The Settlers IV only its building site has one, though what is set there counts as long as
 //! the house stands: whoever forgets it can never say again whom the healer shall call.
+//! The big temple has the same page: there the button says where its new priests go (the option
+//! `priests_place`).
 
 use wusel_formats::guidat::GuiDat;
 
 /// The page of houses that make nothing, and that of the huts whose people work outside.
-const PAGE: usize = 15;
+pub(super) const PAGE: usize = 15;
 const HUTS: usize = 18;
 /// The button of the latter; its place is free on the former.
 const BUTTON: u16 = 1084;
