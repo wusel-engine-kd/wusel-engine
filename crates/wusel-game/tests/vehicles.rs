@@ -370,6 +370,56 @@ fn ferry_carries_soldiers_across_water() {
     panic!("no ferry scenario found");
 }
 
+/// Of a large group only as many go as the ferry has seats, the nearest; the others stay units that
+/// can be ordered. Whoever still waits when the ferry leaves the shore is one again, too.
+#[test]
+fn a_ferry_takes_only_as_many_as_it_has_seats() {
+    let mut found = None;
+    for map in ["Map/Campaign/viking02.map", "Map/Campaign/roman01.map", "Map/Campaign/MCD2_viking1.map"] {
+        let Some(mut g) = game(map) else {
+            return;
+        };
+        g.ensure_water();
+        let start = g.players[0].start;
+        let home = g.tiling().sector(&g.world, start);
+        let Some((f, shore)) = landing_near(&g, start, home, 70) else { continue };
+        if let Some((goal, _)) = other_landing(&g, f, home) {
+            found = Some((g, start, f, shore, goal));
+            break;
+        }
+    }
+    let (mut g, start, f, shore, goal) = found.expect("a map with two shores");
+    let ferry = g.add_vehicle(1, vt::FERRY, f, -1).unwrap();
+    let ids: Vec<Id> = (0..40)
+        .map(|_| {
+            let p = g.free_cell_near(shore).unwrap();
+            let id = g.spawn_settler(1, 29, p).unwrap();
+            g.make_unit(id);
+            id
+        })
+        .collect();
+    let units = |g: &Game| ids.iter().filter(|&&id| g.unit(id).is_some()).count();
+    let board = Command::BoardFerry { player: 1, ferry, ids: ids.clone() };
+    cmd(&mut g, 1, board.clone());
+    assert_eq!(units(&g), 25);
+    // all seats are taken by those who are on the way
+    cmd(&mut g, 1, board.clone());
+    assert_eq!(units(&g), 25);
+    run_until(&mut g, 3000, |g| g.ferry_load(ferry) == 15).expect("full");
+    assert_eq!(units(&g), 25);
+
+    // a second one leaves before they are there
+    let second = g.add_vehicle(1, vt::FERRY, f, -1).unwrap();
+    let far = g.free_cell_near(start).unwrap();
+    let late = g.spawn_settler(1, 29, far).unwrap();
+    g.make_unit(late);
+    cmd(&mut g, 1, Command::BoardFerry { player: 1, ferry: second, ids: vec![late] });
+    assert!(g.unit(late).is_none(), "on the way");
+    cmd(&mut g, 1, Command::MoveVehicles { player: 1, ids: vec![second], to: goal });
+    run_until(&mut g, 1000, |g| g.unit(late).is_some()).expect("free again");
+    assert_eq!(g.ferry_load(second), 0);
+}
+
 #[test]
 fn shipyard_builds_ferry() {
     // shipyard: viking02 player 1 has coast near the start
@@ -1735,4 +1785,48 @@ fn ships_put_goods_down_beside_a_full_port() {
         panic!("{} beside the port at {at:?}, {} in the other, {} in all, {:?}, {ships:?}", all(&g), lying(&g, a, bars), all_of(&g, bars), g.trade_state(a))
     });
     assert_eq!(lying(&g, b, bars), 0);
+}
+
+/// A ferry that rests on the water too far away for anybody to step aboard keeps nobody waiting: they
+/// go to the shore as units. If it comes to the shore somewhere else, those who wait go there.
+#[test]
+fn nobody_waits_for_a_ferry_out_of_reach() {
+    let Some(mut g) = game("Map/Campaign/viking02.map") else {
+        return;
+    };
+    g.ensure_water();
+    let start = g.players[0].start;
+    let home = g.tiling().sector(&g.world, start);
+    let land = |g: &Game, f: Pos| {
+        let dry = |c: &Pos| g.world.inside(*c) && !g.world.blocked(*c) && !g.is_water(*c) && g.tiling().sector(&g.world, *c) == home;
+        Spiral::get().up_to(12).iter().map(|s| f.offset(s.dx as i32, s.dy as i32)).find(dry).map(|c| c.dist(f))
+    };
+    let at = |g: &Game, dist: i32, from: Pos| {
+        let all = Spiral::get().up_to(74).iter().map(|s| from.offset(s.dx as i32, s.dy as i32));
+        all.filter(|&f| g.world.inside(f) && g.ship_nav(f) != 0).find(|&f| land(g, f) == Some(dist)).expect("such a place")
+    };
+    let far = at(&g, 9, start);
+    let ferry = g.add_vehicle(1, vt::FERRY, far, -1).unwrap();
+    let ids: Vec<Id> = (0..5)
+        .map(|_| {
+            let p = g.free_cell_near(start).unwrap();
+            let id = g.spawn_settler(1, 29, p).unwrap();
+            g.make_unit(id);
+            id
+        })
+        .collect();
+    let units = |g: &Game| ids.iter().filter(|&&id| g.unit(id).is_some()).count();
+    let board = Command::BoardFerry { player: 1, ferry, ids: ids.clone() };
+    cmd(&mut g, 1, board.clone());
+    assert_eq!(units(&g), 5);
+    run(&mut g, 1500);
+    assert!(units(&g) == 5 && g.ferry_load(ferry) == 0);
+    assert!(ids.iter().all(|&id| g.entities.get(id).unwrap().pos.dist(far) < 16), "at the shore");
+
+    // on its way to the shore it is boarded there, wherever that is
+    let near = at(&g, 3, far.offset(20, 0));
+    cmd(&mut g, 1, Command::MoveVehicles { player: 1, ids: vec![ferry], to: near });
+    cmd(&mut g, 1, board);
+    assert_eq!(units(&g), 0);
+    run_until(&mut g, 4000, |g| units(g) + usize::from(g.ferry_load(ferry)) == 5).expect("nobody hangs between");
 }
