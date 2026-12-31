@@ -254,7 +254,12 @@ pub(crate) fn event(r: &mut Running, event: &WindowEvent) -> bool {
         }
         _ => return false,
     };
-    let Some(pick) = r.choice.press(at) else { return false };
+    // (a press beside it is for the match, and closes it)
+    let Some(pick) = r.choice.press(at) else {
+        r.choice.close();
+        r.window.request_redraw();
+        return false;
+    };
     match event {
         WindowEvent::Touch(t) => r.choice.finger = Some(t.id),
         _ => r.choice.pressed = true,

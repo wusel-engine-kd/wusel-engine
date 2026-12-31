@@ -772,7 +772,7 @@ fn options(treaties: bool) -> s3::Options {
         zoom: if free { (0.125, 4.0) } else { (1.0, 1.0) },
         free_zoom: free,
         sharpen: crate::options::sharpen(false),
-        smooth: on("soft_pictures"),
+        smooth: on("smooth_pixels"),
         drag: if on("drag_land") { Drag::Land } else { Drag::View },
         hide_dragging: crate::options::dragging() == crate::options::Dragging::Hidden,
         // (the original does, too, and has a switch for it in its own window)

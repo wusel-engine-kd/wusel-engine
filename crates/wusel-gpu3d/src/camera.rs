@@ -26,6 +26,8 @@ pub struct View {
     /// How far away the ground is that somebody over the land looks at: there shadows are finest. 0 if they are
     /// in the middle of it.
     pub focus: f32,
+    /// How far away the land begins again, if it goes round: nobody is to see a place twice. Without end if it has an edge.
+    pub again: f32,
 }
 
 impl View {
@@ -37,6 +39,11 @@ impl View {
     /// The same with another [`View::focus`].
     pub fn focusing(self, focus: f32) -> View {
         View { focus, ..self }
+    }
+
+    /// The same with another [`View::again`].
+    pub fn beginning_again(self, again: f32) -> View {
+        View { again, ..self }
     }
 
     /// Could any of a ball be in the picture? (Sometimes yes for one just outside.)
@@ -236,6 +243,7 @@ impl Eye {
             ground: None,
             clear: 0.0,
             focus: 0.0,
+            again: f32::INFINITY,
         }
     }
 
@@ -299,6 +307,7 @@ impl Slant {
             ground: Some((self.middle, wide.hypot(high) / 2.0)),
             clear: 0.0,
             focus: 0.0,
+            again: f32::INFINITY,
         }
     }
 }

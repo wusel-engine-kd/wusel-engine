@@ -38,10 +38,12 @@ pub const LIGHT: Light = Light {
 };
 
 /// Where haze begins for this camera, and where nothing else is left. Whoever looks down from far above is shown the
-/// place they look at without any.
+/// place they look at without any. A land that goes round is gone in the haze before it begins again: the nearest ground
+/// in the picture is a little nearer than its middle.
 pub fn fades(view: &View) -> [f32; 2] {
     let [near, far] = LIGHT.fades;
-    [near.max(view.focus), far.max(view.focus * 1.8)]
+    let far = far.max(view.focus * 1.8).min((view.focus * 0.6 + view.again).max(view.focus * 1.5));
+    [near.min(far * 0.6).max(view.focus), far]
 }
 
 /// One kind of ground, in the order of [`wusel_land::LAYERS`], then below trees and high rock.

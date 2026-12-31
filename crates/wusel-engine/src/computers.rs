@@ -7,7 +7,11 @@ use wusel_match::ai::{self, About, Computer};
 /// "Computer (easy)", "Lazy (normal, cheats)", without the level if there is
 /// only one. Whoever cheats is always marked, also on machines that do not
 /// have that computer player; whoever does not, but has a bonus, is "Lazy (normal, bonus)".
+/// The people of a mission of Settlers III have their own names, or just "Computer".
 pub fn name(c: &Computer) -> String {
+    if let Some(name) = c.person() {
+        return if name.is_empty() { tr!("ai-computer") } else { name.to_owned() };
+    }
     let c = &c.as_chosen();
     let known = ai::find(c);
     let about = known.as_ref().map(|a| a.about());

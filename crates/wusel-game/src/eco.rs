@@ -99,8 +99,22 @@ pub fn default_supply(rules: &Rules, tribe: u8) -> BTreeMap<(u16, u8), u8> {
                 m.entry((brewery, p.good as u8)).or_insert(25);
             }
         }
+        // the files know nothing of buildings that come from elsewhere: who is not among those that share a good never gets any
+        for house in f.own_houses() {
+            let Some(info) = rules.data.buildings[tribe as usize].get(&i32::from(house)) else { continue };
+            for good in info.piles.iter().filter(|p| p.kind == 1).map(|p| p.good as u8) {
+                if m.iter().any(|(k, w)| k.1 == good && *w > 0) {
+                    m.entry((house, good)).or_insert(25);
+                }
+            }
+        }
     }
     m
+}
+
+/// Whether deliveries to this kind of building count for its share: the kinds the original counts, and the engine's own.
+fn counts(kind: u16) -> bool {
+    kind <= 41 || (building::BREWERY..=building::LABORATORY).contains(&kind)
 }
 
 /// Who may receive a contested good in this pass.
@@ -399,11 +413,30 @@ impl Game {
         best
     }
 
+    /// A match from a version that forgot a building among those that share a good: it gets its share from now on, and
+    /// nothing for the time before. (Matches of this version have them all: loading one changes nothing.)
+    pub(crate) fn complete_shares(&mut self) {
+        let rules = self.rules();
+        for p in self.players.iter_mut().filter(|p| crate::folk::get(p.tribe).is_some()) {
+            for ((kind, good), w) in default_supply(&rules, p.tribe) {
+                if w == 0 || p.supply.contains_key(&(kind, good)) {
+                    continue;
+                }
+                let others = p.supply.iter().filter(|(k, w)| k.1 == good && **w > 0);
+                let least = others.filter_map(|(k, _)| p.delivered.get(usize::from(k.0)).copied()).filter(|d| *d > 0).min().unwrap_or(0);
+                if let Some(d) = p.delivered.get_mut(usize::from(kind)) {
+                    *d = (*d).max(least);
+                }
+                p.supply.insert((kind, good), w);
+            }
+        }
+    }
+
     /// A delivery counts for the share of the kind of building the sliders chose, not for goods
     /// that go to whoever asks (ore, stone, boards): those would use up a smelter's coal.
     fn count_delivery(&mut self, owner: u8, chosen: Consumer) {
         if let Consumer::Type(t) = chosen
-            && t <= 41
+            && counts(t)
             && let Some(d) = self.player_mut(owner).and_then(|p| p.delivered.get_mut(usize::from(t)))
         {
             *d = d.wrapping_add(1);

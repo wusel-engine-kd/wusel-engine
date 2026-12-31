@@ -211,6 +211,11 @@ pub trait Realm {
 
     fn scale(&self) -> Scale;
 
+    /// How far off the land would be seen a second time, if that is to be hidden.
+    fn again(&self) -> f32 {
+        self.shape().until_again()
+    }
+
     /// Where a node of the game is here.
     fn node(&self, x: u16, y: u16) -> (i32, i32);
 
@@ -434,7 +439,8 @@ impl<R: Realm> Played<R> {
         keep: &'a dyn Fn([f32; 2]) -> [f32; 2],
         walls: &'a dyn Fn([f32; 3]) -> bool,
     ) -> Site<'a> {
-        Site { ground: self.show.ground(), flat: self.realm.scale().flat(), camera, size, keep, walls }
+        let (flat, again) = (self.realm.scale().flat(), self.realm.again());
+        Site { ground: self.show.ground(), flat, again, camera, size, keep, walls }
     }
 
     /// Is that in a house, or so close to its wall that one would see through it?

@@ -116,6 +116,7 @@ pub fn choices(o: &Opt) -> usize {
     match (o.kind, o.key) {
         (Kind::Choice(_), "pointer") if crate::hd::folder().is_none() => 3,
         (Kind::Choice(_), "graphics") => crate::interface::choices(),
+        (Kind::Choice(words), key) if is_land(key) => words.len().min(1 + crate::pictures::lenders(o.games)),
         (Kind::Choice(words), "screen") => words.len().min(1 + crate::desk_window::sizes().len()),
         (Kind::Choice(words), _) => words.len(),
         _ => 0,

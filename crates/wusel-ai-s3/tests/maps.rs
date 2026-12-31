@@ -331,3 +331,23 @@ fn missions_of_settlers_iii_go_on() {
         }
     });
 }
+
+/// The opponents of a mission are called as its map says; the missions of the add-on have no names.
+#[test]
+fn missions_know_their_people() {
+    let Some(folder) = std::env::var_os(DATA_VARIABLE).map(PathBuf::from) else { return };
+    wusel_ai_s3::register();
+    let people = |place: &str, map: &str| -> Option<Vec<Option<String>>> {
+        let map = MapData::open(GameId::S3, &find(&folder.join(place), map)?).unwrap();
+        let mut s = Setup::for_map(&map, "Test", "Host", vec![GameId::S3]).unwrap();
+        s.set_mission(&map, "s3:any", "1", 2).unwrap();
+        Some(s.places.iter().map(|p| p.computer.as_ref()?.person().map(str::to_owned)).collect())
+    };
+    let named = |names: [&str; 2]| Some(vec![None, Some(names[0].to_owned()), Some(names[1].to_owned())]);
+    assert_eq!(people("S3", "R2.MAP"), named(["Remigius", "Pirate"]));
+    if let Some(none) = people("S3QOTA", "Z1.MAP") {
+        assert!(none.len() > 1 && none[1..].iter().all(|n| n.as_deref() == Some("")), "{none:?}");
+    }
+    // whoever is no person of a mission is called as the one who plays it
+    assert_eq!(wusel_match::ai::Computer::new("jsettlers", 1).person(), None);
+}

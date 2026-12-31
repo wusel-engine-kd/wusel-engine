@@ -220,6 +220,12 @@ impl Shape {
         [way[0] - (way[0] / right[0]).round() * right[0], way[1]]
     }
 
+    /// So far away is the same place again, in the direction where that is nearest. Without end for a map with an edge.
+    pub fn until_again(&self) -> f32 {
+        let far = |[right, down]: [[f32; 2]; 2]| right[0].hypot(right[1]).min(down[0].hypot(down[1]));
+        self.again().map_or(f32::INFINITY, far)
+    }
+
     /// How far the map is moved to be seen again beyond its edge: once to the right, once down.
     pub fn again(&self) -> Option<[[f32; 2]; 2]> {
         let skew = self.round?;

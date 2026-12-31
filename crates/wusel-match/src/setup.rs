@@ -730,7 +730,11 @@ impl Setup {
             MapData::S3(m) => {
                 let players = m.players().map_err(|e| e.to_string())?;
                 let number = |p: &wusel_formats_s3::map::Player| s3_number(p).unwrap_or(0);
-                players.iter().enumerate().map(|(i, p)| others(GameId::S3)(i, number(p))).collect()
+                let seat = |(i, p): (usize, &wusel_formats_s3::map::Player)| {
+                    let (tribe, computer) = others(GameId::S3)(i, number(p));
+                    (tribe, computer.map(|c| Computer { name: person(&p.name), ..c }))
+                };
+                players.iter().enumerate().map(seat).collect()
             }
             MapData::S1(_) => {
                 let intelligence = |o: &wusel_formats_s1::mission::Opponent| match o.intelligence {
@@ -1761,7 +1765,7 @@ impl Setup {
         // (building orders are made for a war with goods to begin with, and the original's computer players have none)
         let value = |key| wusel_options::value_in(&self.options, key);
         let orders = !self.campaign && self.map.game == GameId::S4 && matches!(self.goods, 2 | 3) && (value("sturdy_computers") != 0 || computer.is_ours()) && value("goal") == 0;
-        ai::builder(computer, tribe).filter(|_| orders)
+        ai::builder(computer, tribe, random::is_name(Path::new(&self.map.name))).filter(|_| orders)
     }
 
     /// The usual computer player of Settlers IV plays this tribe in this match better than it used to: by an order
@@ -2259,6 +2263,12 @@ fn s3_people(name: &str) -> Option<u8> {
 /// The people a map gives a player.
 fn s3_number(p: &wusel_formats_s3::map::Player) -> Option<u8> {
     p.people.and_then(|p| s3_people(p.name())).or(p.guest.filter(|g| usize::from(*g) < S3_PEOPLES.len()))
+}
+
+/// Somebody's name in a mission of Settlers III: the maps have some in small letters ("tsu-tang outpost").
+fn person(s: &str) -> String {
+    let word = |w: &str| w.chars().take(1).flat_map(char::to_uppercase).chain(w.chars().skip(1)).collect::<String>();
+    name(&s.split_whitespace().map(word).collect::<Vec<_>>().join(" "))
 }
 
 /// Whether `path` is a campaign mission of Settlers IV (in `Map/Campaign`).

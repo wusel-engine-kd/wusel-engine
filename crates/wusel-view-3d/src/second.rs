@@ -438,6 +438,11 @@ impl Realm for Second {
         Second::scale(self)
     }
 
+    /// (the world of Settlers I has no edges and hardly any sea: there it looks endless and not repeated)
+    fn again(&self) -> f32 {
+        if self.game == Game::First { f32::INFINITY } else { self.shape().until_again() }
+    }
+
     fn node(&self, x: u16, y: u16) -> Node {
         Second::node(self, x, y)
     }

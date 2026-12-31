@@ -84,6 +84,8 @@ impl Flat {
 pub struct Site<'a> {
     pub ground: Ground<'a>,
     pub flat: Flat,
+    /// See [`crate::view::Realm::again`].
+    pub again: f32,
     pub camera: Camera,
     /// Of the picture, in pixels
     pub size: (u32, u32),
@@ -196,7 +198,7 @@ impl Pose {
         let to = self.eye(site);
         let eye = self.flight.map_or(to, |(from, done)| between(&from, &to, done * done * (3.0 - 2.0 * done)));
         let (clear, focus) = if self.walk.is_some() { (0.0, 0.0) } else { (CLEAR, site.far()) };
-        eye.view(site.aspect()).clearing(clear).focusing(focus)
+        eye.view(site.aspect()).clearing(clear).focusing(focus).beginning_again(site.again)
     }
 
     /// Begins to fly from where the camera is to where it will be.
@@ -418,7 +420,7 @@ mod tests {
     }
 
     fn site<'a>(land: &'a Land, center: [f32; 2], zoom: f32) -> Site<'a> {
-        Site { ground: Ground(land), flat: flat(), camera: Camera { center, zoom }, size: SIZE, keep: &keep, walls: &|_| false }
+        Site { ground: Ground(land), flat: flat(), again: f32::INFINITY, camera: Camera { center, zoom }, size: SIZE, keep: &keep, walls: &|_| false }
     }
 
     fn close(a: [f32; 2], b: [f32; 2], by: f32) -> bool {
@@ -442,6 +444,21 @@ mod tests {
         let mut pose = Pose::new(&site.flat);
         pose.walk = Some([TALL[0], 0.0]);
         assert_eq!(crate::wild::fades(&pose.view(&site)), usual);
+    }
+
+    /// The maps of Settlers II go round: they are gone in the haze before they begin again.
+    #[test]
+    fn nobody_sees_a_place_twice() {
+        let usual = crate::wild::LIGHT.fades;
+        let view = Eye::around([0.0; 3], 90.0, 0.0, -0.7, ANGLE).view(1.6).focusing(90.0);
+        assert_eq!(crate::wild::fades(&view), usual, "a map with an edge");
+        let [near, end] = crate::wild::fades(&view.beginning_again(300.0));
+        assert!(near > 90.0 * 1.5 && end > near * 1.3 && end < 90.0 + 300.0, "{near} {end}");
+        // from so far above that all of it is in the picture: the middle is clear all the same
+        let [near, end] = crate::wild::fades(&view.focusing(500.0).beginning_again(300.0));
+        assert!(near >= 500.0 && end > near * 1.3, "{near} {end}");
+        // a large map: as usual
+        assert_eq!(crate::wild::fades(&view.beginning_again(3000.0)), usual);
     }
 
     #[test]

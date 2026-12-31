@@ -21,6 +21,7 @@ s3-view [options] --shot OUT.png
   --size WxH         size of the picture
   --time MS          game time
   --fog X,Y,R        only this circle is visible, a larger one was seen before
+  --soft             smooth pictures, when they are drawn larger
   --select           marks the settlers and the building in the middle
   --minimap          the small map instead
   --bench N          draws N frames while scrolling and prints how long they take
@@ -39,6 +40,7 @@ struct Options {
     time: u64,
     shot: Option<PathBuf>,
     fog: Option<(i32, i32, f32)>,
+    soft: bool,
     select: bool,
     minimap: bool,
     bench: u32,
@@ -64,6 +66,7 @@ fn options() -> Result<Option<Options>> {
         time: 0,
         shot: None,
         fog: None,
+        soft: false,
         select: false,
         minimap: false,
         bench: 0,
@@ -92,6 +95,7 @@ fn options() -> Result<Option<Options>> {
                 o.fog = Some((x as i32, y as i32, r));
             }
             "--select" => o.select = true,
+            "--soft" => o.soft = true,
             "--minimap" => o.minimap = true,
             "--bench" => o.bench = value()?.parse()?,
             "--help" | "-h" => return Ok(None),
@@ -136,6 +140,7 @@ fn main() -> Result<()> {
     let start = Instant::now();
     let looks = Looks::new(vec![Box::new(S3Look::open(data)?)]);
     let mut view = View::new(&gpu.device, &gpu.queue, FORMAT, looks)?;
+    view.soft = o.soft;
     println!("look ready in {:.0} ms", start.elapsed().as_secs_f32() * 1000.0);
     if o.bench > 0 {
         bench(&gpu, &mut view, &mut scene, camera, &o);

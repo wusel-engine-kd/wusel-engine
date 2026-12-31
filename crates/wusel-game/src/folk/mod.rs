@@ -422,6 +422,11 @@ impl Folk {
         self.terrain
     }
 
+    /// The buildings that come from another tribe than the kin.
+    pub fn own_houses(&self) -> impl Iterator<Item = u16> + '_ {
+        self.houses.iter().filter(|h| h.from.is_some()).map(|h| h.id as u16)
+    }
+
     /// What carriers take, the most urgent first.
     pub fn transport_goods(&self) -> &[u8] {
         &self.transport

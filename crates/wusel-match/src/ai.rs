@@ -373,6 +373,13 @@ impl Computer {
         Computer { ai: ai.into(), ..self.clone() }
     }
 
+    /// Who it is in a mission of Settlers III, as the mission's map says, and not which computer player
+    /// plays them. Empty: the map has no name for them.
+    pub fn person(&self) -> Option<&str> {
+        let of_three = |a: &About| a.name != self.name && a.tribes.iter().all(|t| t.game == GameId::S3);
+        find(self).is_some_and(|a| of_three(a.about())).then_some(&self.name)
+    }
+
     /// How strong it is among its own, in three steps: 1, 2 or 3. `None`: it has one level only, or
     /// nobody here knows it.
     pub fn step(&self) -> Option<u8> {
@@ -497,6 +504,11 @@ pub trait Ai: Send + Sync {
     /// The usual computer player of Settlers IV builds by its order, at this level and with this tribe, without
     /// anybody choosing that ([`builder`]). (Only for those that are part of the program.)
     fn builds_for_the_usual(&self, _tribe: Tribe, _level: u8) -> bool {
+        false
+    }
+
+    /// The usual one builds by it only on random maps, for which it was made; elsewhere the next one does ([`builder`]).
+    fn builds_only_on_random_maps(&self) -> bool {
         false
     }
 
@@ -668,9 +680,12 @@ pub fn find(computer: &Computer) -> Option<Arc<dyn Ai>> {
 }
 
 /// Whose order the usual computer player of Settlers IV builds by with this tribe: that one sits down for it,
-/// with its name and everything else it has. `None`: it builds as the rules do.
-pub fn builder(chosen: &Computer, tribe: Tribe) -> Option<Computer> {
-    let ai = all().into_iter().find(|a| chosen.ai == S4_OWN && a.is_like_the_usual() && a.builds_for_the_usual(tribe, chosen.level))?;
+/// with its name and everything else it has. `None`: it builds as the rules do. On a random map one that was made
+/// for those comes before the others, and on all other maps it is none.
+pub fn builder(chosen: &Computer, tribe: Tribe, random_map: bool) -> Option<Computer> {
+    let fits = |a: &Arc<dyn Ai>| chosen.ai == S4_OWN && a.is_like_the_usual() && a.builds_for_the_usual(tribe, chosen.level);
+    let those = all().into_iter().filter(|a| fits(a) && (random_map || !a.builds_only_on_random_maps()));
+    let ai = those.min_by_key(|a| !a.builds_only_on_random_maps())?;
     Some(Computer { ai: ai.about().id.clone(), ..chosen.clone() })
 }
 

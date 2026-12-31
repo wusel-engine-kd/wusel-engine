@@ -86,13 +86,18 @@ pub(crate) fn drag(r: &mut Running, to: (f64, f64)) -> bool {
     mouse
 }
 
-/// What a held key does to the camera in 3D: right, down, to the right, further up.
+/// What a held key does to the view, the last four only in 3D: right, down, to the right, further up.
 const GLIDES: [Action; 8] = [
     Action::ScrollRight, Action::ScrollLeft, Action::ScrollDown, Action::ScrollUp,
     Action::TurnRight, Action::TurnLeft, Action::TiltUp, Action::TiltDown,
 ];
 
-/// The keys that are held move the camera in 3D for so many seconds.
+/// Whether the view goes on with every picture as long as the key of this is held, not in steps.
+fn glides(a: Action, solid: bool) -> bool {
+    GLIDES[..if solid { 8 } else { 4 }].contains(&a)
+}
+
+/// The keys that are held move the view for so many seconds.
 pub(crate) fn glide(r: &mut Running, seconds: f32) {
     let held = |a: Action| r.begun.iter().any(|b| b.glides == Some(a)) as i32 as f32;
     let [right, down, turn, up] = [0, 2, 4, 6].map(|i| held(GLIDES[i]) - held(GLIDES[i + 1]));
@@ -213,7 +218,7 @@ pub(crate) fn key_down(r: &mut Running, el: &ActiveEventLoop, e: &KeyEvent) {
             let shows = Some((a, std::time::Instant::now()));
             r.begun.push(Begun { input, start: Start::default(), from: r.cursor, fixed: false, moved: false, shows, glides: None });
         }
-        if GLIDES.contains(&a) && r.scene.as_ref().is_some_and(Scene::in_3d) && let Some(&input) = inputs.first() {
+        if glides(a, r.scene.as_ref().is_some_and(Scene::in_3d)) && let Some(&input) = inputs.first() {
             r.begun.retain(|b| b.input != input);
             r.begun.push(Begun { input, start: Start::default(), from: r.cursor, fixed: false, moved: false, shows: None, glides: Some(a) });
             continue;
@@ -516,7 +521,7 @@ pub(crate) fn act(r: &mut Running, el: &ActiveEventLoop, action: Action) {
         Action::Pause => sc.net.toggle_pause(&mut sc.session),
         Action::QuickSave => quick_save(r),
         Action::QuickLoad => quick_load(r, &savegame::latest(&savegame::slot("quicksave"))),
-        // (in 3D held keys do these in `glide`)
+        // (held keys do these in `glide`)
         Action::ScrollLeft => sc.scroll([-step, 0.0]),
         Action::ScrollRight => sc.scroll([step, 0.0]),
         Action::ScrollUp => sc.scroll([0.0, -step]),

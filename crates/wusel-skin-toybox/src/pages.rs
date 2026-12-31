@@ -508,9 +508,10 @@ impl Build<'_> {
             _ if p.note.is_empty() => column(vec![title(&p.title)]).gap(0.0),
             // no second line where there is little height
             _ if self.low() => row(vec![title(&p.title), note(&p.note).spare()]).gap(18.0),
-            // (more than one line only where one would stick out, even in the smallest letters of a note)
+            // (more than one line only where one would stick out; no text is smaller than 27 units on the usual screen,
+            // whatever the theme says: `Screen::least`)
             _ => {
-                let long = self.skin.wide(&p.note) * 22.0 > self.w - 2.0 * self.margin().0 - 130.0;
+                let long = self.skin.wide(&p.note) * 27.0 > self.w - 2.0 * self.margin().0 - 130.0;
                 column(vec![title(&p.title), note(&p.note).lines(if long { 3 } else { 1 })]).gap(0.0)
             }
         };

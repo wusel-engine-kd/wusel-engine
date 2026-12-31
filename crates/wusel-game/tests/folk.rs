@@ -182,6 +182,48 @@ fn the_drink_is_made() {
     }
 }
 
+/// Whoever works with a good that others share has a share of it, too; with none it would never get any.
+#[test]
+fn every_workshop_has_its_share() {
+    let Some(r) = rules() else { return };
+    for f in folk::all() {
+        let shares = wusel_game::eco::default_supply(&r, f.tribe);
+        for house in f.own_houses() {
+            for pile in r.data.buildings[f.tribe as usize][&i32::from(house)].piles.iter().filter(|p| p.kind == 1) {
+                let good = pile.good as u8;
+                let shared = shares.iter().any(|(k, w)| k.1 == good && *w > 0);
+                assert!(!shared || shares.get(&(house, good)).is_some_and(|w| *w > 0), "{}: {house} gets no {good}", f.name);
+            }
+        }
+    }
+}
+
+/// The laboratory of the Amazons gets coal although smelters and smiths want it, too, also in a match that began when it
+/// had no share; and what it gets counts.
+#[test]
+fn the_laboratory_gets_coal() {
+    for old in [false, true] {
+        let Some(mut g) = game(&[folk::AMAZONS, 0]) else { return };
+        let of = (building::LABORATORY, good::COAL);
+        if old {
+            g.players[0].supply.remove(&of).expect("a share");
+            g.players[0].delivered[usize::from(building::SMELTIRON)] = 500;
+            g.rebuild_derived(rules().unwrap());
+        }
+        assert_eq!(g.players[0].supply.get(&of), Some(&25));
+        assert_eq!(g.players[0].delivered[usize::from(building::LABORATORY)], if old { 500 } else { 0 });
+        let lab = place(&mut g, 1, building::LABORATORY);
+        place(&mut g, 1, building::SMELTIRON);
+        let holds = |g: &Game| {
+            let piles = &g.entities.building(lab).unwrap().piles;
+            piles.iter().filter_map(|p| g.entities.pile(*p)).filter(|p| p.good == good::COAL).map(|p| p.amount).sum::<u8>()
+        };
+        let before = g.players[0].delivered[usize::from(building::LABORATORY)];
+        assert!(until(&mut g, 6000, |g| holds(g) >= 2), "old: {old}");
+        assert!(g.players[0].delivered[usize::from(building::LABORATORY)] >= before + 2);
+    }
+}
+
 /// The special soldier comes out of the barracks for his own weapon.
 #[test]
 fn the_special_soldier_is_recruited() {

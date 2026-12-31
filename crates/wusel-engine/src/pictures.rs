@@ -19,11 +19,21 @@ const LENDERS: [GameId; 3] = [GameId::S4, GameId::S3, GameId::S2];
 /// Whose options count in a match with these games, how many of the [`LENDERS`] it takes pictures
 /// from, and what is said if none of them is here.
 fn borrower(games: &[GameId]) -> (Game, i32, &'static str) {
-    match () {
-        _ if games.contains(&GameId::S1) => (Game::S1, 3, "look-needs-any"),
-        _ if games.contains(&GameId::S2) => (Game::S2, 2, "look-needs-other"),
-        _ if games.contains(&GameId::Wl) => (Game::Widelands, 3, "look-needs-any"),
-        _ => (Game::S3, 1, "look-needs-four"),
+    let (game, needs) = match () {
+        _ if games.contains(&GameId::S1) => (Game::S1, "look-needs-any"),
+        _ if games.contains(&GameId::S2) => (Game::S2, "look-needs-other"),
+        _ if games.contains(&GameId::Wl) => (Game::Widelands, "look-needs-any"),
+        _ => (Game::S3, "look-needs-four"),
+    };
+    (game, lenders(&[game]) as i32, needs)
+}
+
+/// From how many of the [`LENDERS`] these games take pictures.
+pub fn lenders(games: &[Game]) -> usize {
+    match games {
+        [Game::S3] => 1,
+        [Game::S2] => 2,
+        _ => LENDERS.len(),
     }
 }
 
