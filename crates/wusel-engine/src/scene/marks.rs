@@ -5,6 +5,10 @@ use wusel_game::ids::settler::DONKEY;
 use wusel_game::military::{PRIEST, SQUAD_LEADER, level};
 use wusel_game::vehicle::{is_ship, vt};
 
+/// The blue brackets in the size of a settler: of donkeys, and of carriers on their way to the tool
+/// that makes specialists of them.
+pub(super) const RECRUIT: usize = 91;
+
 /// The brackets above settlers of a type: plain ones for soldiers of the first level and all
 /// specialists, others for better soldiers, squad leaders and priests. Donkeys have those of
 /// carts, in their size.
@@ -12,7 +16,7 @@ pub(super) fn settler(stype: u16) -> usize {
     match (stype, level(stype)) {
         (SQUAD_LEADER, _) => 95,
         (PRIEST, _) => 94,
-        (DONKEY, _) => 91,
+        (DONKEY, _) => RECRUIT,
         (_, 2) => 92,
         (_, 3) => 93,
         _ => 1,

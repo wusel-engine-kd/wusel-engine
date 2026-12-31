@@ -15,7 +15,7 @@ use anyhow::{Context, Result};
 use wusel_formats::install;
 use wusel_formats::map::{Landscape, Tile};
 use wusel_game::dark::set::look;
-use wusel_game::entity::{Id, Kind};
+use wusel_game::entity::{Entity, Id, Kind};
 use wusel_game::game::{Command, Game, BEAT};
 use wusel_game::grid::Pos;
 use wusel_game::world::World;
@@ -981,6 +981,8 @@ pub struct Scene {
     /// The player's carriers on their way to become specialists (they are
     /// selected when done, game_flow.rs).
     pub converting: std::collections::BTreeSet<Id>,
+    /// Those who were selected by themselves then.
+    pub called: Vec<Id>,
     /// Script output, end of game, autosave (game_flow.rs).
     pub flow: crate::game_flow::Flow,
     /// A menu of the platform's over the game (`Overlay`).
@@ -1321,6 +1323,7 @@ impl Scene {
             screen: (0, 0),
             select_mode: false,
             converting: Default::default(),
+            called: Default::default(),
             flow: Default::default(),
             overlay: None,
             status_line: String::new(),
@@ -3022,6 +3025,10 @@ impl Scene {
                 marks.push((id, [None, Some(icon), None]));
             }
         }
+        // whoever fetches the tool of a specialist can be told apart, but not selected yet
+        let fetches = |e: &&Entity| e.alive && matches!(&e.kind, Kind::Settler(s) if s.visible && crate::game_flow::becomes_specialist(s));
+        let recruits = self.converting.iter().filter(|_| self.looked.is_none()).filter_map(|&id| g.entities.get(id).filter(fetches));
+        marks.extend(recruits.map(|e| (e.id, [Some(marks::RECRUIT), None, None])));
         for &id in &self.mil.selected {
             let Some(e) = g.entities.get(id) else {
                 continue;

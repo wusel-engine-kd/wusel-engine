@@ -7,7 +7,7 @@ use crate::lesson::{AGAIN, NEXT};
 use crate::scene::Scene;
 use crate::ui::lesson_window::Way;
 use crate::launch::GameResult;
-use wusel_game::entity::Kind;
+use wusel_game::entity::{Activity, Id, Kind, Settler};
 use wusel_game::grid::Pos;
 use wusel_game::screen::News;
 use wusel_game::script::ScriptOutput;
@@ -221,44 +221,33 @@ impl Scene {
         self.ui.record_history(g);
     }
 
-    /// A carrier the player had made into a specialist (geologist, pioneer,
-    /// thief, …) is selected once he has his tool, like in the original.
+    /// Carriers the player had made into specialists (geologists, pioneers, thieves, …) are selected
+    /// once they have their tool, one after the other. Nobody is disturbed by it: whoever has
+    /// selected somebody, looks at a house or places one goes on with that, and the page that is
+    /// open stays, as with those who are looked for.
     fn select_new_specialists(&mut self) {
         if self.looked.is_some() {
             return;
         }
-        use wusel_game::entity::{Activity, Kind};
+        use crate::ui::Context;
         let player = self.player;
         let g = self.session.game();
-        let now: std::collections::BTreeSet<wusel_game::entity::Id> = g
+        let trade = |id: Id| g.entities.get(id).filter(|e| e.alive).and_then(|e| g.entities.settler(e.id)).map_or(0, |s| s.stype);
+        let now: std::collections::BTreeSet<Id> = g
             .entities
             .iter()
-            .filter(|e| e.owner == player && e.alive)
-            .filter(|e| {
-                matches!(&e.kind, Kind::Settler(s) if matches!(s.activity,
-                    Activity::Convert { profession, then: 0, .. }
-                        if wusel_game::specialists::is_specialist(profession)))
-            })
+            .filter(|e| e.owner == player && e.alive && matches!(&e.kind, Kind::Settler(s) if becomes_specialist(s)))
             .map(|e| e.id)
             .collect();
-        let done: Vec<wusel_game::entity::Id> = self
-            .converting
-            .difference(&now)
-            .copied()
-            .filter(|&id| {
-                g.entities.get(id).is_some_and(|e| {
-                    e.alive
-                        && matches!(&e.kind, Kind::Settler(s)
-                            if wusel_game::specialists::is_specialist(s.stype))
-                })
-            })
-            .collect();
+        let done: Vec<Id> = self.converting.difference(&now).copied().filter(|&id| wusel_game::specialists::is_specialist(trade(id))).collect();
         self.converting = now;
-        // (whoever places a house meanwhile goes on with it)
-        if !done.is_empty() && self.ui.selected_building.is_none() {
-            self.mil.selected = done;
-            self.ui.units = self.mil.selected.clone();
-            self.ui.show_units();
+        if done.is_empty() || self.ui.selected_building.is_some() || matches!(self.ui.context, Context::Building { .. }) {
+            return;
+        }
+        if let Some(ids) = joined(&self.mil.selected, &self.called, &done, trade) {
+            self.called.clone_from(&ids);
+            self.ui.units.clone_from(&ids);
+            self.mil.selected = ids;
         }
     }
 
@@ -547,5 +536,46 @@ impl Scene {
     pub fn marked_place(&self, w: u32, h: u32) -> Option<[f32; 2]> {
         let p = self.ui.script.world_cursor?;
         self.on_picture(p, (w, h))
+    }
+}
+/// A carrier fetches the tool that makes a specialist of him.
+pub(crate) fn becomes_specialist(s: &Settler) -> bool {
+    matches!(s.activity, Activity::Convert { profession, then: 0, .. } if wusel_game::specialists::is_specialist(profession))
+}
+
+/// Who is selected when these are done: with those of their trade who were `called` before them, if
+/// nobody else is. None: the player has selected somebody, and that stays.
+fn joined(selected: &[Id], called: &[Id], done: &[Id], trade: impl Fn(Id) -> u16) -> Option<Vec<Id>> {
+    let of = trade(*done.first()?);
+    if !selected.iter().all(|id| called.contains(id) && trade(*id) == of) {
+        return None;
+    }
+    Some(selected.iter().chain(done.iter().filter(|id| trade(**id) == of)).copied().collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Specialists who are done join each other, but take nobody else's place.
+    #[test]
+    fn new_specialists_disturb_nobody() {
+        // geologists have numbers up to 9, pioneers up to 19, soldiers are the others
+        let trade = |id: Id| match id {
+            0..=9 => 49,
+            10..=19 => 47,
+            _ => 29,
+        };
+        assert_eq!(joined(&[], &[], &[1, 2], trade), Some(vec![1, 2]));
+        assert_eq!(joined(&[1, 2], &[1, 2], &[3], trade), Some(vec![1, 2, 3]));
+        // the player took one of them, or let them all go
+        assert_eq!(joined(&[2], &[1, 2], &[3], trade), Some(vec![2, 3]));
+        assert_eq!(joined(&[], &[1, 2], &[3], trade), Some(vec![3]));
+        // others are selected: soldiers, a geologist the player chose, those of another trade
+        assert_eq!(joined(&[30], &[1, 2], &[3], trade), None);
+        assert_eq!(joined(&[4], &[1, 2], &[3], trade), None);
+        assert_eq!(joined(&[1, 2], &[1, 2], &[10], trade), None);
+        assert_eq!(joined(&[], &[], &[1, 10], trade), Some(vec![1]));
+        assert_eq!(joined(&[], &[], &[], trade), None);
     }
 }
