@@ -68,6 +68,11 @@ impl Game {
     }
 
     fn move_units(&mut self, player: u8, ids: &[Id], to: Pos, flags: u8) {
+        self.send_units(player, ids, to, flags, true);
+    }
+
+    /// `Command::MoveUnits`; without `towers` they only go to the place, even if it is beside an own tower.
+    pub(crate) fn send_units(&mut self, player: u8, ids: &[Id], to: Pos, flags: u8, towers: bool) {
         if !self.world.inside(to) {
             return;
         }
@@ -104,7 +109,7 @@ impl Game {
                         .is_some_and(|b| bt::is_tower(b.btype) && b.site.is_none())
             });
         // ... in the same walking sector as the units
-        let tower = tower.filter(|&t| {
+        let tower = tower.filter(|_| towers).filter(|&t| {
             let e = self.entities.get(t).unwrap();
             let btype = self.entities.building(t).unwrap().btype;
             let same = self.building_info(e.tribe, btype).is_some_and(|i| {

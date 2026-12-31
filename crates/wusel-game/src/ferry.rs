@@ -4,7 +4,7 @@
 //! map while aboard.
 
 use crate::entity::{Activity, Id, Kind};
-use crate::game::{Command, Game};
+use crate::game::Game;
 use crate::grid::{Pos, Spiral};
 use crate::military::{is_unit, warrior_type};
 use crate::trade::Courier;
@@ -184,9 +184,12 @@ impl Game {
             self.start_activity(id, Activity::Courier);
             seats -= 1;
         }
+        // (nobody gets aboard there, so nobody counts the seats)
         if let Some(&(to, _)) = ashore.first() {
-            let ids = ashore.into_iter().map(|x| x.1).collect();
-            self.apply_military(&Command::MoveUnits { player, ids, to, flags: 0 });
+            let unit = |id: &Id| self.unit(*id).is_some();
+            let (units, others): (Vec<Id>, Vec<Id>) = ashore.into_iter().map(|x| x.1).partition(unit);
+            self.send_units(player, &units, to, 0, false);
+            self.order_specialists(player, &others, to);
         }
     }
 

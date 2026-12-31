@@ -1780,6 +1780,7 @@ impl Scene {
         }
         self.ui.history_at(self.session.running(), g);
         self.converting.clear();
+        self.called.clear();
         self.recall_lesson();
         self.forget();
         // (it may be long before the end)

@@ -1830,3 +1830,60 @@ fn nobody_waits_for_a_ferry_out_of_reach() {
     assert_eq!(units(&g), 0);
     run_until(&mut g, 4000, |g| units(g) + usize::from(g.ferry_load(ferry)) == 5).expect("nobody hangs between");
 }
+
+/// To a ferry out of reach specialists go like the soldiers, and an own tower at that shore calls
+/// nobody in.
+#[test]
+fn specialists_and_soldiers_go_to_a_ferry_out_of_reach() {
+    use wusel_game::military::bt;
+    use wusel_game::specialists::{GEOLOGIST, PIONEER};
+    let Some(mut g) = game("Map/Campaign/viking02.map") else {
+        return;
+    };
+    g.ensure_water();
+    let start = g.players[0].start;
+    let home = g.tiling().sector(&g.world, start);
+    let round = |at: Pos, n: usize| Spiral::get().up_to(n).iter().map(move |s| at.offset(s.dx as i32, s.dy as i32));
+    let shore = |g: &Game, f: Pos| {
+        let dry = |c: &Pos| g.world.inside(*c) && !g.world.blocked(*c) && !g.is_water(*c) && g.tiling().sector(&g.world, *c) == home;
+        round(f, 12).find(dry).filter(|c| c.dist(f) == 9)
+    };
+    // a place on the water with room for a tower beside its shore
+    let mut found = None;
+    for far in round(start, 74) {
+        if !g.world.inside(far) || g.ship_nav(far) == 0 {
+            continue;
+        }
+        let Some(to) = shore(&g, far) else { continue };
+        let places: Vec<Pos> = round(to, 4).filter(|c| g.world.inside(*c)).collect();
+        let tower = places.into_iter().find_map(|c| g.place_finished_building(1, bt::SMALL_TOWER, c));
+        if let Some(tower) = tower {
+            found = Some((far, tower));
+            break;
+        }
+    }
+    let (far, tower) = found.expect("a shore with room for a tower");
+    let ferry = g.add_vehicle(1, vt::FERRY, far, -1).unwrap();
+    let ids: Vec<Id> = [29, 29, PIONEER, PIONEER, GEOLOGIST]
+        .into_iter()
+        .map(|stype| {
+            let p = g.free_cell_near(start).unwrap();
+            let id = g.spawn_settler(1, stype, p).unwrap();
+            if stype == 29 {
+                g.make_unit(id);
+            }
+            id
+        })
+        .collect();
+    cmd(&mut g, 1, Command::BoardFerry { player: 1, ferry, ids: ids.clone() });
+    // (later on the empty tower asks for soldiers by itself, so only their order counts)
+    let sent = |&id: &Id| g.unit(id).is_some_and(|u| u.building == 0 && u.dest.is_some_and(|d| d.dist(far) < 14));
+    assert!(ids[..2].iter().all(sent), "sent into the tower {tower}");
+    // (specialists begin their work there, so they are looked for on the way, too)
+    let mut near: BTreeSet<Id> = BTreeSet::new();
+    for _ in 0..1500 {
+        run(&mut g, 1);
+        near.extend(ids[2..].iter().filter(|&&id| g.entities.get(id).unwrap().pos.dist(far) < 18));
+    }
+    assert_eq!(near.len(), 3, "at the shore");
+}
