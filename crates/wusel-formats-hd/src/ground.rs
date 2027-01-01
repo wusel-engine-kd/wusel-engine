@@ -127,14 +127,15 @@ pub fn repair(n: usize, page: &mut Picture) {
     }
 }
 
-/// The first and the last [`MIXED`] rows of each hexagon become as the one beside them.
+/// The first and the last [`MIXED`] rows of each hexagon become a mirror of those beside them: one row
+/// several times would be a smeared strip, easy to see from near.
 fn rows_of_their_own(page: &mut Picture) {
     const MIXED: u32 = 3;
     let cell = page.height / 4;
     for top in (0..4).map(|c| c * cell) {
         for d in 0..MIXED {
             for x in 0..page.width {
-                for (to, from) in [(top + d, top + MIXED), (top + cell - 1 - d, top + cell - 1 - MIXED)] {
+                for (to, from) in [(top + d, top + 2 * MIXED - 1 - d), (top + cell - 1 - d, top + cell - 2 * MIXED + d)] {
                     let p = page.pixel(x, from);
                     page.set_pixel(x, to, p);
                 }
@@ -256,6 +257,15 @@ mod tests {
         (0..64).for_each(|y| (0..64).for_each(|x| p.set_pixel(x, y, [colour(y), 0, 0, 255])));
         repair(18, &mut p);
         assert!((0..64).all(|y| (0..64).all(|x| p.pixel(x, y)[0] == (y / 16) as u8)));
+    }
+
+    #[test]
+    fn rows_at_the_edge_are_no_smeared_strip() {
+        let mut p = Picture::new(128, 128);
+        (0..128).for_each(|y| (0..128).for_each(|x| p.set_pixel(x, y, [(y % 32) as u8, 0, 0, 255])));
+        repair(18, &mut p);
+        let rows: Vec<u8> = (32..64).map(|y| p.pixel(16, y)[0]).collect();
+        assert_eq!((&rows[..7], &rows[25..]), (&[5, 4, 3, 3, 4, 5, 6][..], &[25, 26, 27, 28, 28, 27, 26][..]));
     }
 
     #[test]
