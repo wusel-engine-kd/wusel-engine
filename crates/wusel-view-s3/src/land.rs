@@ -16,6 +16,8 @@ pub struct Tracker {
     version: u64,
     /// Height and visibility per point, as the ground shader wants them.
     points: Vec<[u8; 2]>,
+    /// As it was given, and as it is drawn: see [`by_depth`].
+    given: Vec<Landscape>,
     landscape: Vec<Landscape>,
     owner: Vec<u8>,
     borders: Vec<Vec<u16>>,
@@ -57,6 +59,7 @@ impl Tracker {
         &self.points
     }
 
+    /// What is drawn: the water is as deep as it is far from the shore.
     pub fn landscape(&self) -> &[Landscape] {
         &self.landscape
     }
@@ -108,7 +111,8 @@ impl Tracker {
                 height: land.height,
                 version: 0,
                 points: vec![[0; 2]; count],
-                landscape: land.landscape.clone(),
+                given: land.landscape.clone(),
+                landscape: by_depth(&land.landscape, land.width as usize),
                 owner: vec![NOBODY; count],
                 borders: vec![Vec::new(); land.height as usize],
                 waves: vec![Vec::new(); land.height as usize],
@@ -123,6 +127,17 @@ impl Tracker {
         self.step = land.height_step;
         let width = land.width as usize;
         let mut dirty = vec![changes.all; land.height as usize];
+        if differs(&self.given, land.landscape.iter().copied()) {
+            self.given.copy_from_slice(&land.landscape);
+            let new = by_depth(&self.given, width);
+            for (i, (old, new)) in self.landscape.iter_mut().zip(new).enumerate() {
+                if *old != new {
+                    *old = new;
+                    dirty[i / width] = true;
+                    changes.landscape.push(((i % width) as u16, (i / width) as u16));
+                }
+            }
+        }
         for y in 0..land.height as usize {
             let row = y * width..(y + 1) * width;
             let heights = &land.heights[row.clone()];
@@ -152,17 +167,6 @@ impl Tracker {
                 let y = y as u32;
                 let rows = changes.rows.get_or_insert(y..y + 1);
                 rows.end = y + 1;
-            }
-            let landscape = &land.landscape[row.clone()];
-            let old = &mut self.landscape[row.clone()];
-            if differs(old, landscape.iter().copied()) {
-                dirty[y] = true;
-                for (x, (old, new)) in old.iter_mut().zip(landscape).enumerate() {
-                    if old != new {
-                        *old = *new;
-                        changes.landscape.push((x as u16, y as u16));
-                    }
-                }
             }
             if let Some(owner) = land.owner.get(row.clone()) {
                 let old = &mut self.owner[row];
@@ -208,12 +212,37 @@ impl Tracker {
             };
             let open = |x: i32| {
                 [(x - 2, y), (x + 2, y), (x, y + 4), (x + 4, y + 4)].iter().all(water)
-                    && land.landscape(x + 1, y + 2).is_some_and(is_deep)
+                    && is_deep(self.landscape[(y + 2) as usize * land.width as usize + (x + 1) as usize])
             };
             let place = |x: &i32| (x + y / 2) % 4 == 2 && open(*x);
             waves.extend(columns.filter(place).map(|x| x as u16));
         }
     }
+}
+
+/// The original does not show the depths that are in the map: every point of water is as deep as it is
+/// far from the nearest land, step by step down to the deepest (measured at 2700 places of Septimus:
+/// 98 % have the pictures of this rule, 61 % those of the map). Maps have much more of the shallowest
+/// water, whose small picture then repeats all over the place.
+fn by_depth(given: &[Landscape], width: usize) -> Vec<Landscape> {
+    use Landscape::*;
+    const DEPTHS: [Landscape; 8] = [Water1, Water2, Water3, Water4, Water5, Water6, Water7, Water8];
+    let far = DEPTHS.len() as u8;
+    let mut steps: Vec<u8> = given.iter().map(|&l| if is_water(l) { far } else { 0 }).collect();
+    // there and back: each point has three of its six neighbours before it and three behind it
+    for i in 0..steps.len() {
+        let (left, above) = (i % width > 0, i >= width);
+        let near = [(left, 1), (above, width), (left && above, width + 1)];
+        let near = near.into_iter().filter(|n| n.0).map(|n| steps[i - n.1] + 1).min();
+        steps[i] = steps[i].min(near.unwrap_or(far));
+    }
+    for i in (0..steps.len()).rev() {
+        let (right, below) = (i % width + 1 < width, i + width < steps.len());
+        let near = [(right, 1), (below, width), (right && below, width + 1)];
+        let near = near.into_iter().filter(|n| n.0).map(|n| steps[i + n.1] + 1).min();
+        steps[i] = steps[i].min(near.unwrap_or(far));
+    }
+    given.iter().zip(steps).map(|(&l, s)| if s == 0 { l } else { DEPTHS[usize::from(s) - 1] }).collect()
 }
 
 /// Whether two rows differ. It always looks at the whole row: without a way
@@ -258,6 +287,40 @@ mod tests {
     }
 
     #[test]
+    fn water_is_as_deep_as_it_is_far_from_land() {
+        use Landscape::*;
+        let (w, h) = (24, 20);
+        // whatever the map says
+        let mut given: Vec<_> = (0..w * h).map(|i| if i % 3 == 0 { Water1 } else { Water5 }).collect();
+        let shore = [(5i32, 4i32), (17, 12)];
+        for (x, y) in shore {
+            given[(y * w + x) as usize] = Sand;
+        }
+        let shown = by_depth(&given, w as usize);
+        for y in 0..h {
+            for x in 0..w {
+                let steps = |&(a, b): &(i32, i32)| {
+                    let (dx, dy) = (x - a, y - b);
+                    if (dx < 0) == (dy < 0) { dx.abs().max(dy.abs()) } else { dx.abs() + dy.abs() }
+                };
+                let steps = shore.iter().map(steps).min().unwrap().min(8) as usize;
+                let want = [Sand, Water1, Water2, Water3, Water4, Water5, Water6, Water7, Water8][steps];
+                assert_eq!(shown[(y * w + x) as usize], want, "{x},{y}");
+            }
+        }
+        // no land anywhere, and a shore that comes later changes what lies around it
+        let mut land = Land::new(16, 16);
+        land.landscape = vec![Water1; 256];
+        let mut tracker = Tracker::default();
+        tracker.update(&land);
+        assert!(tracker.landscape().iter().all(|&l| l == Water8));
+        land.landscape[8 * 16 + 8] = Sand;
+        let changed = tracker.update(&land).landscape;
+        assert!(changed.contains(&(8, 8)) && changed.contains(&(7, 8)) && changed.contains(&(9, 9)) && !changed.contains(&(0, 8)));
+        assert_eq!(tracker.landscape()[8 * 16 + 7], Water1);
+    }
+
+    #[test]
     fn borders_and_waves() {
         let mut land = Land::new(16, 16);
         land.landscape = vec![Landscape::Water6; 256];
@@ -266,7 +329,7 @@ mod tests {
         assert_eq!(tracker.waves(4), [4, 8]);
         assert!(tracker.waves(0).is_empty() && tracker.waves(12).is_empty()); // at the edge
         assert!(tracker.waves(5).is_empty() && tracker.waves(-1).is_empty());
-        land.landscape[6 * 16 + 9] = Landscape::Water2; // shallow
+        land.landscape[6 * 16 + 10] = Landscape::Sand; // shallow around it
         tracker.update(&land);
         assert_eq!(tracker.waves(4), [4]);
         land.landscape = vec![Landscape::Grass; 256];
