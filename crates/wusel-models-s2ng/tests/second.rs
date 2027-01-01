@@ -918,7 +918,9 @@ fn hills_that_nobody_knows_do_not_show_themselves() {
         })
     };
     let flat = high(1.0, Fog::Unseen);
-    assert!(flat[0] == flat[1] && flat[1] == flat[2] && flat[3] != flat[0], "{flat:?}");
+    // (the height between the nodes is rounded a little differently from place to place)
+    let same = |a: f32, b: f32| (a - b).abs() < 1e-4;
+    assert!(same(flat[0], flat[1]) && same(flat[1], flat[2]) && !same(flat[3], flat[0]), "{flat:?}");
     let known = high(2.0, Fog::Visible);
     assert!(known[0] > flat[0] + 1.0 && known[1] > flat[1] + 1.0 && known[2] == flat[2], "{flat:?} {known:?}");
     assert_eq!(high(3.0, Fog::Seen), known, "one remembers them");
