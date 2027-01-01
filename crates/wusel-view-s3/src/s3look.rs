@@ -925,18 +925,22 @@ fn dead_tree(progress: f32) -> u16 {
 
 /// Border pictures show a hexagon; the corners around it have a colour that
 /// means "nothing". They are filled from their neighbours, else the colour
-/// would shine through where the ground is drawn smaller or smoothed.
+/// would shine through at the edges of the triangles and where the ground is
+/// drawn smaller or smoothed. Foam on a shore has nearly the same colour, so
+/// only the place tells what is a corner; a few pixels there have other
+/// colours, and some pictures are whole squares.
 fn ground_texture(index: usize, picture: &Picture) -> GroundTexture {
     let Picture { width, height, .. } = *picture;
     let mut rgba = picture.rgba.clone();
-    if landscape::ATLAS_CELLS[index].2 == 1 && width > 0 && height > 0 {
-        let nothing = |p: &[u8]| p[3] == 0 || (p[0] < 24 && p[1] > 230 && p[2] > 230);
-        for pixel in rgba.chunks_exact_mut(4) {
-            if nothing(pixel) {
-                pixel.copy_from_slice(&[0; 4]);
+    if landscape::ATLAS_CELLS[index].2 == 1 && (width, height) == (32, 32) {
+        let corners: Vec<usize> = (0..32 * 32).filter(|i| outside_hexagon(i % 32, i / 32)).collect();
+        let nothing = |p: &[u8]| p[3] == 0 || (p[0] < 24 && p[1] > 200 && p[2] > 230);
+        if corners.iter().filter(|&&i| nothing(&rgba[i * 4..][..4])).count() * 2 > corners.len() {
+            for i in corners {
+                rgba[i * 4..][..4].copy_from_slice(&[0; 4]);
             }
+            crate::pixels::spread_colors(&mut rgba, 32, 32);
         }
-        crate::pixels::spread_colors(&mut rgba, width as usize, 32);
     }
     for pixel in rgba.chunks_exact_mut(4) {
         pixel[3] = 255;
@@ -944,9 +948,42 @@ fn ground_texture(index: usize, picture: &Picture) -> GroundTexture {
     GroundTexture { width, height, rgba }
 }
 
+/// Is the pixel in one of the four corners of a border picture (32 x 32)?
+fn outside_hexagon(x: usize, y: usize) -> bool {
+    let from_edge = 8 - (y.min(31 - y) + 1) / 2;
+    x.min(31 - x) < from_edge
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn corners_of_border_pictures_are_filled() {
+        let corners = (0..1024).filter(|i| outside_hexagon(i % 32, i / 32)).count();
+        assert_eq!(corners, 256);
+        const SAND: [u8; 4] = [172, 121, 41, 255];
+        const FOAM: [u8; 4] = [0, 206, 255, 255];
+        // both colours of the History Edition, and the plain one
+        for nothing in [[0, 206, 238, 255], FOAM, [0, 255, 255, 255]] {
+            let pixel = |i: usize| match (i % 32, i / 32) {
+                (16, 16) => FOAM,
+                (0, 1) => [0, 174, 246, 255], // a stray one in the corner
+                (x, y) if outside_hexagon(x, y) => nothing,
+                _ => SAND,
+            };
+            let rgba = (0..1024).flat_map(pixel).collect();
+            let picture = Picture { width: 32, height: 32, offset_x: 0, offset_y: 0, rgba };
+            let filled = ground_texture(37, &picture).rgba;
+            for (i, p) in filled.chunks_exact(4).enumerate() {
+                assert_eq!(p, if i == 16 * 32 + 16 { FOAM } else { SAND }, "{i}");
+            }
+        }
+        // a picture without such corners stays as it is
+        let rgba: Vec<u8> = (0..1024u32).flat_map(|i| [(i % 200) as u8 + 30, 90, 20, 255]).collect();
+        let picture = Picture { width: 32, height: 32, offset_x: 0, offset_y: 0, rgba: rgba.clone() };
+        assert_eq!(ground_texture(164, &picture).rgba, rgba);
+    }
 
     #[test]
     fn every_drawing_is_found_by_its_number() {

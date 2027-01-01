@@ -146,8 +146,8 @@ pub static ATLAS_CELLS: [(u8, u8, u8); 235] = [
 ];
 
 /// Border between two ground types: four pictures from `base` on; two with
-/// one corner of type `b`, two with two corners. One corner may be `a_alt`
-/// instead of `a`.
+/// one corner of type `b`, two with two corners. Of two corners of type `a`
+/// one may be `a_alt` instead.
 struct Border {
     a: Landscape,
     a_alt: Landscape,
@@ -217,8 +217,12 @@ impl Border {
             alt += (c != self.a && c == self.a_alt) as usize;
             b += (c == self.b) as usize;
         }
-        (a + alt + b == 3 && alt != 2 && b != 0).then_some(b)
+        (a + alt + b == 3 && a != 0 && b != 0).then_some(b)
     }
+}
+
+fn is_river(l: Landscape) -> bool {
+    matches!(l, River1 | River2 | River3 | River4)
 }
 
 /// How to draw one triangle of the ground.
@@ -262,14 +266,25 @@ fn triangle(
     if tip == left && tip == right {
         texture = tip.texture();
         (shift_x, shift_y) = (0.0, 0.0);
+    } else if corners.iter().any(|c| is_river(*c)) && corners.contains(&Water1) {
+        // the mouth of a river is open water, whatever the third corner is
+        texture = Water1.texture();
+        (shift_x, shift_y) = (0.0, 0.0);
     } else {
-        let found = BORDERS
-            .iter()
-            .find_map(|b| Some(b.base + if b.matches(corners)? == 2 { 2 } else { 0 }));
-        texture = found.map_or(left.texture(), |t| t + (variant & 1) as u16);
+        let found = BORDERS.iter().find_map(|b| Some((b, b.matches(corners)?)));
+        texture = found.map_or(left.texture(), |(b, count)| {
+            b.base + if count == 2 { 2 } else { 0 } + (variant & 1) as u16
+        });
+        // The corner that differs from the two others lies in the middle of
+        // the picture. Where the border takes two types for `a`, all three may
+        // differ: what counts is which are `b`.
+        let same = |p: Landscape, q: Landscape| match found {
+            Some((border, _)) => (p == border.b) == (q == border.b),
+            None => p == q,
+        };
         // half a pixel away from the neighbouring picture in the atlas
         const EDGE: f32 = 0.5 / UNIT;
-        (shift_x, shift_y) = match (up, left == right, left == tip) {
+        (shift_x, shift_y) = match (up, same(left, right), same(left, tip)) {
             (true, true, _) => (0.5, 1.0),
             (false, true, _) => (0.0, 0.0),
             (true, _, true) => (EDGE, 0.0),
@@ -385,13 +400,28 @@ mod tests {
         let shore = |x: i32, _: i32| if x <= 0 { Sand } else { Water1 };
         let [up, down] = triangles(0, 0, shore);
         assert_eq!((up.texture, down.texture), (37, 39)); // one, two water corners
-        // the grass-river border accepts one corner of sand
+        // where grass and sand meet at a river, the bank is of grass
         let mixed = |x: i32, y: i32| match (x, y) {
             (0, 0) => Grass,
             (0, 1) => Sand,
             _ => River1,
         };
-        assert_eq!(triangles(0, 0, mixed)[0].texture, 52);
+        let all_differ = triangles(0, 0, mixed)[0];
+        assert_eq!(all_differ.texture, 52);
+        // and lies in the picture as if the sand were grass
+        let plain = |x: i32, y: i32| if mixed(x, y) == River1 { River1 } else { Grass };
+        assert_eq!(all_differ, triangles(0, 0, plain)[0]);
+        // without any grass it is of sand, also with two corners in the river
+        let sand = |x: i32, y: i32| if (x, y) == (0, 0) { Sand } else { River1 };
+        assert_eq!(triangles(0, 0, sand)[0].texture, 70);
+        // a river runs into the sea: nothing but water, in one piece with it
+        let mouth = |x: i32, y: i32| match (x, y) {
+            (0, 0) => Sand,
+            (1, 0) => River1,
+            _ => Water1,
+        };
+        let sea = triangles(0, 0, |_, _| Water1);
+        assert_eq!(triangles(0, 0, mouth)[1], sea[1]);
         // no border known: the left corner's type
         let odd = |x: i32, _: i32| if x <= 0 { Snow } else { Desert };
         assert_eq!(triangles(0, 0, odd)[0].texture, Snow.texture());
